@@ -14,6 +14,19 @@
 
 const NOVEDADES = [
     {
+        id: 35,
+        version: 'v35',
+        fecha: '2026-11-27',
+        titulo: 'Flujo de Masa: carpetas por proceso',
+        importante: false,
+        items: [
+            'Dentro de cada Contrato FM, los controles ahora se agrupan en una carpeta por N° de Proceso.',
+            'Cada carpeta muestra los calibres controlados (por ejemplo, 9mm · 8mm), la planta y las fechas.',
+            '"Nuevo Control" adentro de un proceso ya trae completos el contrato y el N° de Proceso.',
+            'En el historial de Flujo de Masa se ve el calibre de cada control.'
+        ]
+    },
+    {
         id: 34,
         version: 'v34',
         fecha: '2026-11-11',

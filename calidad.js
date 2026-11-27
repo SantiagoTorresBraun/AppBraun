@@ -68,6 +68,11 @@ let vistaHistorialCalidad = (function () {
 })();
 let contratoCalidadAbierto = null;
 let carpetasCalidadPintadas = [];   // lo que se ve, para abrir por índice
+// Segundo nivel, solo en Flujo de Masa y dentro de un contrato: una carpeta
+// por N° de Proceso. null = viendo los procesos del contrato; "" = "Sin N° de
+// proceso"; cualquier otro texto = la clave del proceso (ver claveProcesoCalidad).
+let procesoCalidadAbierto = null;
+let procesosCalidadPintados = [];
 let historialCalidad = [];          // registros ya sincronizados (vienen del Sheet)
 // Controles que el servidor confirmó en esta sesión, por Id_Calidad. Sirven
 // para que no desaparezcan de la lista si una lectura del Sheet llega sin ellos.
@@ -163,6 +168,7 @@ function abrirModuloCalidad(granoKey) {
 
     granoActual = granoKey;
     contratoCalidadAbierto = null;
+    procesoCalidadAbierto = null;
     document.getElementById('lbl-grano-actual').textContent = cfg.nombre;
     document.getElementById('lbl-grano-form').textContent = cfg.nombre;
 
@@ -180,10 +186,14 @@ function switchTabCalidad(tabName) {
         historial.classList.add('hidden');
         nuevo.classList.remove('hidden');
         // Si se toca "Nuevo Control" adentro de una carpeta, el control es de
-        // ese contrato: se completa solo (si no se está editando otro).
+        // ese contrato (y de ese proceso): se completa solo (si no se está
+        // editando otro).
         if (!idCalidadEnEdicion && contratoCalidadAbierto) {
             const campo = document.getElementById(tipoControlActual === "COSECHA" ? 'cal-contrato-prod' : 'cal-contrato-fm');
             if (campo && !campo.value.trim()) campo.value = contratoCalidadAbierto;
+            const proceso = procesosCalidadPintados.find(p => p.clave && p.clave === procesoCalidadAbierto);
+            const campoProceso = document.getElementById('cal-proceso');
+            if (proceso && campoProceso && !campoProceso.value.trim()) campoProceso.value = proceso.nombre;
         }
     } else {
         nuevo.classList.add('hidden');
@@ -905,6 +915,13 @@ async function filtrarYRenderizarCalidad() {
             return;
         }
         filtrados = filtrados.filter(item => contratoCalidadDe(item) === contratoCalidadAbierto);
+        if (hayNivelProcesoCalidad()) {
+            if (procesoCalidadAbierto === null) {
+                pintarCarpetasProcesoCalidad(filtrados);
+                return;
+            }
+            filtrados = filtrados.filter(item => claveProcesoCalidad(item) === procesoCalidadAbierto);
+        }
     }
 
     // Si la tabla YA tenía filas y ahora queda vacía, algo se perdió por el
@@ -945,7 +962,7 @@ async function filtrarYRenderizarCalidad() {
         // Referencia según el tipo; los controles viejos sin contrato muestran lote / variedad
         const referencia = (tipoControlActual === "COSECHA"
                 ? [item["Contrato Produccion"], item["Campo / Establecimiento"]]
-                : [item["Contrato FM"], item["N° Proceso"], item["N° Lote Cliente/Planta"]]
+                : [item["Contrato FM"], item["N° Proceso"], item["Calibre"], item["N° Lote Cliente/Planta"]]
             ).filter(Boolean).join(' / ')
             || [item["N° Lote"], item["Variedad"]].filter(Boolean).join(' / ') || '-';
 
@@ -982,9 +999,27 @@ function contratoCalidadDe(item) {
     return String(item[campo] || '').trim();
 }
 
+// Las carpetas de proceso existen solo en Flujo de Masa y adentro de un
+// contrato de verdad. Cosecha y "Sin contrato" (los controles viejos de
+// AppSheet, que en N° Proceso tienen cosas como "Cosecha El Orejón") siguen
+// mostrando la tabla directo, como antes.
+function hayNivelProcesoCalidad() {
+    return vistaHistorialCalidad === "carpetas"
+        && tipoControlActual === "FLUJO DE MASA"
+        && !!contratoCalidadAbierto;
+}
+
+// Un mismo proceso se carga a veces "PR 574" y a veces "PR574": la clave
+// ignora mayúsculas, espacios, guiones, puntos y guiones bajos para que caigan
+// en la misma carpeta. El Sheet no se toca.
+function claveProcesoCalidad(item) {
+    return String(item["N° Proceso"] || '').toUpperCase().replace(/[\s\-_.]/g, '');
+}
+
 function cambiarVistaHistorialCalidad(vista) {
     vistaHistorialCalidad = vista === "lista" ? "lista" : "carpetas";
     contratoCalidadAbierto = null;
+    procesoCalidadAbierto = null;
     try { localStorage.setItem(CALIDAD_VISTA_KEY, vistaHistorialCalidad); } catch (e) { /* sin storage */ }
     filtrarYRenderizarCalidad();
 }
@@ -993,12 +1028,28 @@ function abrirCarpetaCalidad(indice) {
     const carpeta = carpetasCalidadPintadas[indice];
     if (!carpeta) return;
     contratoCalidadAbierto = carpeta.contrato;
+    procesoCalidadAbierto = null;
     filtrarYRenderizarCalidad();
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function abrirProcesoCalidad(indice) {
+    const proceso = procesosCalidadPintados[indice];
+    if (!proceso) return;
+    procesoCalidadAbierto = proceso.clave;
+    filtrarYRenderizarCalidad();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// "Volver" sube un nivel: del proceso a los procesos del contrato, y de ahí a
+// los contratos.
 function cerrarCarpetaCalidad() {
-    contratoCalidadAbierto = null;
+    if (hayNivelProcesoCalidad() && procesoCalidadAbierto !== null) {
+        procesoCalidadAbierto = null;
+    } else {
+        contratoCalidadAbierto = null;
+        procesoCalidadAbierto = null;
+    }
     filtrarYRenderizarCalidad();
 }
 
@@ -1006,13 +1057,44 @@ function cerrarCarpetaCalidad() {
 function pintarBarraVistaCalidad() {
     const enCarpetas = vistaHistorialCalidad === "carpetas";
     const carpetaAbierta = enCarpetas && contratoCalidadAbierto !== null;
+    const conProcesos = hayNivelProcesoCalidad();
+    const procesoAbierto = conProcesos && procesoCalidadAbierto !== null;
+    // Grilla de carpetas: la de contratos, o la de procesos de un contrato FM
+    const veGrilla = enCarpetas && (!carpetaAbierta || (conProcesos && !procesoAbierto));
+
+    let titulo = '';
+    if (carpetaAbierta) {
+        titulo = contratoCalidadAbierto || 'Sin contrato';
+        if (procesoAbierto) {
+            const proceso = procesosCalidadPintados.find(p => p.clave === procesoCalidadAbierto);
+            titulo += ' › ' + (proceso ? proceso.nombre : (procesoCalidadAbierto || 'Sin N° de proceso'));
+        }
+    }
+
     document.getElementById('btn-cal-vista-carpetas').classList.toggle('activo', enCarpetas);
     document.getElementById('btn-cal-vista-lista').classList.toggle('activo', !enCarpetas);
     document.getElementById('cal-carpeta-abierta').classList.toggle('hidden', !carpetaAbierta);
-    document.getElementById('cal-carpeta-nombre').textContent = carpetaAbierta
-        ? (contratoCalidadAbierto || 'Sin contrato') : '';
-    document.getElementById('cal-carpetas').classList.toggle('hidden', !enCarpetas || carpetaAbierta);
-    document.getElementById('cal-tabla-wrapper').classList.toggle('hidden', enCarpetas && !carpetaAbierta);
+    document.getElementById('cal-carpeta-nombre').textContent = titulo;
+    document.getElementById('cal-carpeta-volver-texto').textContent = procesoAbierto ? 'Procesos' : 'Contratos';
+    document.getElementById('cal-carpetas').classList.toggle('hidden', !veGrilla);
+    document.getElementById('cal-tabla-wrapper').classList.toggle('hidden', veGrilla);
+}
+
+// Fecha corta de las tarjetas (2026-11-03 → 03/11/26) y listas resumidas
+// ("Viel, Tecnocampo y 2 más"). Las usan las carpetas de contrato y de proceso.
+function fechaCortaCarpetaCalidad(f) {
+    const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : (f || '-');
+}
+
+function resumenListaCarpetaCalidad(lista) {
+    return lista.length <= 2 ? lista.join(', ') : `${lista.slice(0, 2).join(', ')} y ${lista.length - 2} más`;
+}
+
+function periodoCarpetaCalidad(desde, hasta) {
+    return desde === hasta
+        ? fechaCortaCarpetaCalidad(hasta)
+        : `${fechaCortaCarpetaCalidad(desde)} al ${fechaCortaCarpetaCalidad(hasta)}`;
 }
 
 function pintarCarpetasCalidad(controles) {
@@ -1049,16 +1131,12 @@ function pintarCarpetasCalidad(controles) {
         return;
     }
 
-    const fecha = f => {
-        const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-        return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : (f || '-');
-    };
-    const resumen = lista => lista.length <= 2 ? lista.join(', ') : `${lista.slice(0, 2).join(', ')} y ${lista.length - 2} más`;
+    const resumen = resumenListaCarpetaCalidad;
     const etiquetaLugar = tipoControlActual === "COSECHA" ? "Campo" : "Planta";
 
     caja.innerHTML = carpetasCalidadPintadas.map((c, i) => {
         const n = c.items.length;
-        const periodo = c.desde === c.hasta ? fecha(c.hasta) : `${fecha(c.desde)} al ${fecha(c.hasta)}`;
+        const periodo = periodoCarpetaCalidad(c.desde, c.hasta);
         return `
             <button type="button" class="cal-carpeta${c.contrato ? '' : ' sin-contrato'}" onclick="abrirCarpetaCalidad(${i})">
                 <div class="cal-carpeta-cab">
@@ -1069,6 +1147,64 @@ function pintarCarpetasCalidad(controles) {
                 ${c.lugares.length ? `<div class="cal-carpeta-dato">${etiquetaLugar}: <b>${escapeHtml(resumen(c.lugares))}</b></div>` : ''}
                 <div class="cal-carpeta-dato">${escapeHtml(periodo)}${c.kg ? ` · <b>${formatNumeroAR(c.kg, 0)} kg</b>` : ''}</div>
                 ${c.pendientes ? `<div class="cal-carpeta-dato"><span class="badge-pendiente"><i class="fas fa-clock"></i> ${c.pendientes} sin subir</span></div>` : ''}
+            </button>`;
+    }).join('');
+}
+
+// --- 9-C. CARPETAS DE PROCESO (Flujo de Masa, adentro de un Contrato FM) ---
+// Un contrato tiene varios procesos y cada proceso es una carpeta. El mismo
+// proceso se controla en varios calibres (PR 622 en 9 mm y 8 mm): es UNA
+// carpeta, y el calibre se ve en cada control. Más adelante, adentro de cada
+// proceso van a estar también el Pedido de proceso y el Seguimiento.
+function pintarCarpetasProcesoCalidad(controles) {
+    const caja = document.getElementById('cal-carpetas');
+    const porProceso = {};
+    controles.forEach(item => {
+        const clave = claveProcesoCalidad(item);
+        (porProceso[clave] = porProceso[clave] || []).push(item);
+    });
+
+    const unicos = (lista, campo) => [...new Set(lista.map(i => String(i[campo] || '').trim()).filter(Boolean))];
+    procesosCalidadPintados = Object.keys(porProceso).map(clave => {
+        const items = porProceso[clave];   // ya vienen del más nuevo al más viejo
+        const fechas = items.map(i => i["Fecha Analisis"]).filter(Boolean).sort();
+        return {
+            clave,
+            // Se muestra como lo escribieron en el control más reciente
+            nombre: String(items[0]["N° Proceso"] || '').trim(),
+            items,
+            desde: fechas[0] || '',
+            hasta: fechas[fechas.length - 1] || '',
+            // De mayor a menor: 9mm · 8mm · 7mm
+            calibres: unicos(items, "Calibre").sort((a, b) =>
+                (parseFloat(b.replace(',', '.')) || 0) - (parseFloat(a.replace(',', '.')) || 0)),
+            plantas: unicos(items, "Planta"),
+            pendientes: items.filter(i => i._pendienteSync).length
+        };
+    });
+    // El proceso con actividad más reciente primero; "Sin N° de proceso" al final
+    procesosCalidadPintados.sort((a, b) => {
+        if (!a.clave !== !b.clave) return a.clave ? -1 : 1;
+        return b.hasta.localeCompare(a.hasta);
+    });
+
+    if (!procesosCalidadPintados.length) {
+        caja.innerHTML = '<p class="cal-carpetas-vacio">No hay controles en este contrato.</p>';
+        return;
+    }
+
+    caja.innerHTML = procesosCalidadPintados.map((p, i) => {
+        const n = p.items.length;
+        return `
+            <button type="button" class="cal-carpeta${p.clave ? '' : ' sin-contrato'}" onclick="abrirProcesoCalidad(${i})">
+                <div class="cal-carpeta-cab">
+                    <span class="cal-carpeta-nombre"><i class="fas fa-folder"></i> ${escapeHtml(p.clave ? p.nombre : 'Sin N° de proceso')}</span>
+                    <span class="cal-carpeta-cantidad">${n} control${n === 1 ? '' : 'es'}</span>
+                </div>
+                ${p.calibres.length ? `<div class="cal-carpeta-dato">Calibre: <b>${escapeHtml(p.calibres.join(' · '))}</b></div>` : ''}
+                ${p.plantas.length ? `<div class="cal-carpeta-dato">Planta: <b>${escapeHtml(resumenListaCarpetaCalidad(p.plantas))}</b></div>` : ''}
+                <div class="cal-carpeta-dato">${escapeHtml(periodoCarpetaCalidad(p.desde, p.hasta))}</div>
+                ${p.pendientes ? `<div class="cal-carpeta-dato"><span class="badge-pendiente"><i class="fas fa-clock"></i> ${p.pendientes} sin subir</span></div>` : ''}
             </button>`;
     }).join('');
 }
