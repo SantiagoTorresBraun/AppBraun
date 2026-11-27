@@ -687,6 +687,23 @@ body[data-vista="view-menu-principal"] #header-title { visibility: hidden; }
 }
 #form-pedido textarea:focus { border-color: var(--rojo); box-shadow: 0 0 0 2px rgba(183, 28, 28, 0.1); }
 
+/* AVISO DE RESPALDO (respaldo-aviso.js): solo lo ve el dueño del script */
+.aviso-respaldo {
+    position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 9000;
+    width: min(560px, calc(100% - 32px)); box-sizing: border-box;
+    display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px;
+    background: #fffbeb; border: 1px solid #f59e0b; border-radius: 12px; box-shadow: var(--sombra-2);
+    color: #78350f;
+}
+.aviso-respaldo > .fa-triangle-exclamation { color: #b45309; font-size: 1.2rem; margin-top: 2px; }
+.aviso-respaldo-texto { display: flex; flex-direction: column; gap: 3px; flex: 1; font-size: 0.88rem; line-height: 1.4; }
+.aviso-respaldo-texto b { color: #78350f; }
+.aviso-respaldo-texto small { color: #92400e; }
+.aviso-respaldo-cerrar {
+    border: none; background: transparent; color: #92400e; cursor: pointer;
+    width: 44px; height: 44px; margin: -12px -10px -12px 0; font-size: 1rem;
+}
+
 /* SEGUIMIENTO (merma y avance, seguimiento-proceso.js). Un solo tono por
    gráfico; el estado de la merma lleva ícono + texto, no solo color. */
 .ped-etiqueta-avance { background: rgba(183, 28, 28, 0.08); color: #8e1515; }

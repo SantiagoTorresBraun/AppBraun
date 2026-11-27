@@ -31,6 +31,13 @@
 var CARPETA_RESPALDOS = "Respaldos_AppBraun";
 var RESPALDO_DIAS_CONSERVAR = 30;
 
+// AVISO EN LA APP (27/11/2026): si el último respaldo tiene más de estas horas
+// (o pesa sospechosamente poco), la app se lo avisa al dueño del script. Cubre
+// lo que el mail de error de Google NO cubre: un activador borrado, desactivado
+// o sin permisos no falla... directamente no corre, y entonces no avisa nadie.
+var RESPALDO_HORAS_ALERTA = 36;
+var RESPALDO_KB_MINIMO = 200;   // hoy pesan ~1.700 KB: uno de menos de 200 KB está roto o vacío
+
 function respaldarSheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var carpeta = carpetaDeRespaldos();
@@ -77,4 +84,74 @@ function borrarRespaldosViejos(carpeta) {
     if (a.getDateCreated().getTime() < limite) { a.setTrashed(true); borrados++; }
   }
   if (borrados) Logger.log("Respaldos de más de " + RESPALDO_DIAS_CONSERVAR + " días enviados a la papelera: " + borrados);
+}
+
+// ?action=read_estado_respaldo — el estado del último respaldo, SOLO para el
+// dueño del script (la cuenta con la que corre el backend). A cualquier otro
+// usuario le contesta { visible: false } y la app no muestra nada. Así no hace
+// falta escribir ningún correo en el código (el repo es público).
+//
+// Mira los ARCHIVOS de la carpeta, no una marca guardada: lo que importa es
+// que el respaldo exista de verdad en Drive. Es una lectura: si la carpeta no
+// está, no la crea.
+// Quién es el dueño. Session.getEffectiveUser().getEmail() viene VACÍO en este
+// proyecto: los permisos están declarados a mano en appsscript.json y no
+// incluyen userinfo.email (agregarlo obligaría a volver a autorizar todo). Se
+// usa entonces el dueño de la carpeta de respaldos, que la creó este mismo
+// script con la cuenta con la que corre; si no está, el de la carpeta madre.
+function emailDuenoRespaldo() {
+  try {
+    var email = Session.getEffectiveUser().getEmail();
+    if (email) return email;
+  } catch (e) { /* sin permiso: se sigue */ }
+  try {
+    var madre = DriveApp.getFolderById(ID_CARPETA_MADRE);
+    var carpetas = madre.getFoldersByName(CARPETA_RESPALDOS);
+    var duenoCarpeta = (carpetas.hasNext() ? carpetas.next() : madre).getOwner();
+    return duenoCarpeta ? duenoCarpeta.getEmail() : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function estadoRespaldo(emailAutenticado) {
+  var dueno = emailDuenoRespaldo();
+  if (!emailAutenticado || !dueno ||
+      String(emailAutenticado).toLowerCase() !== String(dueno).toLowerCase()) {
+    return respuestaJsonCalidad({ visible: false });
+  }
+
+  var ultimo = null;
+  try {
+    var carpetas = DriveApp.getFolderById(ID_CARPETA_MADRE).getFoldersByName(CARPETA_RESPALDOS);
+    if (carpetas.hasNext()) {
+      var archivos = carpetas.next().getFiles();
+      while (archivos.hasNext()) {
+        var a = archivos.next();
+        if (a.getName().indexOf("_respaldo_") === -1) continue;
+        var t = a.getDateCreated().getTime();
+        if (!ultimo || t > ultimo.t) ultimo = { t: t, nombre: a.getName(), kb: Math.round(a.getSize() / 1024) };
+      }
+    }
+  } catch (err) {
+    return respuestaJsonCalidad({ visible: true, alerta: true, motivo: "No se pudo revisar la carpeta de respaldos: " + err });
+  }
+
+  if (!ultimo) {
+    return respuestaJsonCalidad({ visible: true, alerta: true, motivo: "No hay ningún respaldo en la carpeta " + CARPETA_RESPALDOS + "." });
+  }
+  var horas = (Date.now() - ultimo.t) / 3600000;
+  var motivo = "";
+  if (horas > RESPALDO_HORAS_ALERTA) {
+    motivo = "El último respaldo es de hace " + Math.floor(horas) + " horas. Revisá el activador de respaldarSheet en Apps Script.";
+  } else if (ultimo.kb < RESPALDO_KB_MINIMO) {
+    motivo = "El último respaldo pesa solo " + ultimo.kb + " KB: puede estar vacío o roto.";
+  }
+  return respuestaJsonCalidad({
+    visible: true,
+    alerta: !!motivo,
+    motivo: motivo,
+    ultimo: { fecha: new Date(ultimo.t).toISOString(), nombre: ultimo.nombre, kb: ultimo.kb },
+    horas: Math.round(horas * 10) / 10
+  });
 }

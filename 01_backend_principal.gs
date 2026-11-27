@@ -736,6 +736,11 @@ function doGet(e) {
     if (e && e.parameter && e.parameter.action === "read_seguimiento_proceso") {
       return leerSeguimientoProceso();   // 08_pedido_proceso.gs
     }
+    // ==================== ESTADO DEL RESPALDO (07_respaldo.gs) ====================
+    // Solo le responde al dueño del script; al resto, { visible: false }.
+    if (e && e.parameter && e.parameter.action === "read_estado_respaldo") {
+      return estadoRespaldo(acceso.email);
+    }
     // ==========================================================
 
     var ss = SpreadsheetApp.getActiveSpreadsheet();
