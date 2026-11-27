@@ -885,9 +885,15 @@
                     <h2><span id="lbl-tipo-control-actual">Control de Cosecha</span> — <span id="lbl-grano-actual">Garbanzo</span></h2>
                     <p class="header-subtitle">Consulta y gestiona tus análisis de calidad</p>
                 </div>
-                <button class="btn-nuevo-registro-floating" onclick="switchTabCalidad('nuevo')">
-                    <i class="fas fa-plus"></i> Nuevo Control
-                </button>
+                <div class="cal-botones-encabezado">
+                    <!-- Solo en Flujo de Masa (pedido-proceso.js lo muestra) -->
+                    <button id="btn-nuevo-pedido" class="btn-nuevo-registro-floating hidden" onclick="abrirFormularioPedido()">
+                        <i class="fas fa-file-signature"></i> Nuevo Pedido
+                    </button>
+                    <button class="btn-nuevo-registro-floating" onclick="switchTabCalidad('nuevo')">
+                        <i class="fas fa-plus"></i> Nuevo Control
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -927,6 +933,9 @@
                     </div>
                 </div>
                 <div id="cal-carpetas" class="cal-carpetas hidden"></div>
+                <!-- Carpeta de un proceso abierta (Flujo de Masa): arriba el pedido,
+                     abajo de la tabla el seguimiento. Los pinta pedido-proceso.js. -->
+                <div id="cal-proceso-pedido" class="hidden"></div>
                 <div class="table-responsive" id="cal-tabla-wrapper">
                     <table class="data-table">
                         <thead>
@@ -944,6 +953,56 @@
                         </tbody>
                     </table>
                 </div>
+                <div id="cal-proceso-seguimiento" class="hidden"></div>
+            </div>
+
+            <!-- FORMULARIO PEDIDO DE PROCESO (Flujo de Masa, pedido-proceso.js) -->
+            <div id="tab-content-pedido-calidad" class="tab-content hidden nuevo-registro-section">
+                <div class="form-header-nuevo">
+                    <h3><span id="lbl-titulo-pedido">Nuevo Pedido de Proceso</span> — <span id="lbl-grano-pedido">Garbanzo</span></h3>
+                    <p class="form-subtitle">Al guardarlo se crea la carpeta del proceso y podés mandarlo a la planta por mail</p>
+                </div>
+
+                <form id="form-pedido" onsubmit="guardarPedidoDesdeFormulario(event)">
+                    <h3><i class="fas fa-file-contract"></i> Contratos</h3>
+                    <div class="form-group-row">
+                        <div class="form-group"><label for="ped-contrato-fm">Contrato de Flujo de Masa *</label><input type="text" id="ped-contrato-fm" placeholder="Ej. CN26-096" required></div>
+                        <div class="form-group"><label for="ped-contrato-prod">Contrato de Producción</label><input type="text" id="ped-contrato-prod" placeholder="Ej. CN26-120"></div>
+                    </div>
+                    <div class="form-group-row">
+                        <div class="form-group"><label for="ped-contrato-com">Contrato Comercial</label><input type="text" id="ped-contrato-com"></div>
+                    </div>
+
+                    <h3><i class="fas fa-industry"></i> Proceso</h3>
+                    <div class="form-group-row">
+                        <div class="form-group"><label for="ped-proceso">N° de Proceso *</label><input type="text" id="ped-proceso" placeholder="Ej. GI81, PR500" required></div>
+                        <div class="form-group">
+                            <label for="ped-planta">Planta *</label>
+                            <div class="enum-row">
+                                <select id="ped-planta" class="enum-select" data-enum="plantaCalidad" required></select>
+                                <button type="button" class="btn-enum-add" onclick="agregarOpcionEnumUI(this)" title="Agregar opción">+</button>
+                                <button type="button" class="btn-enum-remove" onclick="quitarOpcionEnumUI(this)" title="Quitar opción seleccionada">−</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group-row">
+                        <div class="form-group"><label for="ped-kg">Kg de materia prima a procesar *</label><input type="text" inputmode="decimal" class="campo-numero-ar" id="ped-kg" placeholder="Ej. 180.000" required></div>
+                        <div class="form-group"><label for="ped-merma">Merma solicitada (%)</label><input type="text" inputmode="decimal" class="campo-numero-ar" id="ped-merma" placeholder="Ej. 18"></div>
+                    </div>
+
+                    <h3><i class="fas fa-ruler-horizontal"></i> Calibres a seleccionar</h3>
+                    <div id="ped-calibres" class="ped-chips" role="group" aria-label="Calibres a seleccionar"></div>
+
+                    <h3><i class="fas fa-microscope"></i> Calidad</h3>
+                    <div id="ped-calidad" class="ped-chips" role="group" aria-label="Parámetros de calidad"></div>
+                    <div class="form-group" style="margin-top:12px;">
+                        <label for="ped-observaciones">Observaciones</label>
+                        <textarea id="ped-observaciones" rows="3" placeholder="Indicaciones para la planta"></textarea>
+                    </div>
+
+                    <button type="submit" id="btn-guardar-pedido" class="btn-primary" style="margin-top:20px;">Guardar pedido</button>
+                    <button type="button" class="btn-logout" style="width:100%; margin-top:10px; margin-bottom:50px;" onclick="cerrarFormularioPedido()">Cancelar</button>
+                </form>
             </div>
 
             <!-- FORMULARIO NUEVO CONTROL (OCULTO POR DEFECTO) -->
@@ -2362,6 +2421,7 @@
     <script src="orden-carga.js"></script>
     <script src="correo.js"></script>
     <script src="calidad.js"></script>
+    <script src="pedido-proceso.js"></script>
     <script src="visor-fotos.js"></script>
     <script src="vendor/leaflet/leaflet.js"></script>
     <script src="produccion.js"></script>

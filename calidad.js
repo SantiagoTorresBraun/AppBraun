@@ -177,11 +177,14 @@ function abrirModuloCalidad(granoKey) {
     cambiarVista('view-modulo-calidad');
     actualizarHashCalidad();
     filtrarYRenderizarCalidad();
+    // Pedidos de Proceso (pedido-proceso.js): solo en Flujo de Masa
+    if (typeof alAbrirModuloCalidadPedidos === 'function') alAbrirModuloCalidadPedidos();
 }
 
 function switchTabCalidad(tabName) {
     const historial = document.getElementById('tab-content-historial-calidad');
     const nuevo = document.getElementById('tab-content-nuevo-calidad');
+    if (typeof ocultarFormularioPedido === 'function') ocultarFormularioPedido();
     if (tabName === 'nuevo') {
         historial.classList.add('hidden');
         nuevo.classList.remove('hidden');
@@ -1067,7 +1070,10 @@ function pintarBarraVistaCalidad() {
         titulo = contratoCalidadAbierto || 'Sin contrato';
         if (procesoAbierto) {
             const proceso = procesosCalidadPintados.find(p => p.clave === procesoCalidadAbierto);
-            titulo += ' › ' + (proceso ? proceso.nombre : (procesoCalidadAbierto || 'Sin N° de proceso'));
+            // Recién guardado un pedido, la carpeta se abre sin haber pintado la grilla
+            const pedido = (!proceso && typeof pedidoDeProceso === 'function')
+                ? pedidoDeProceso(contratoCalidadAbierto, procesoCalidadAbierto) : null;
+            titulo += ' › ' + (proceso ? proceso.nombre : (pedido ? pedido.N_Proceso : (procesoCalidadAbierto || 'Sin N° de proceso')));
         }
     }
 
@@ -1078,6 +1084,10 @@ function pintarBarraVistaCalidad() {
     document.getElementById('cal-carpeta-volver-texto').textContent = procesoAbierto ? 'Procesos' : 'Contratos';
     document.getElementById('cal-carpetas').classList.toggle('hidden', !veGrilla);
     document.getElementById('cal-tabla-wrapper').classList.toggle('hidden', veGrilla);
+    // Proceso abierto: el pedido arriba de la tabla y el seguimiento abajo (pedido-proceso.js)
+    if (typeof pintarPanelProcesoPedido === 'function') {
+        pintarPanelProcesoPedido(procesoAbierto && procesoCalidadAbierto ? procesoCalidadAbierto : null);
+    }
 }
 
 // Fecha corta de las tarjetas (2026-11-03 → 03/11/26) y listas resumidas
@@ -1104,18 +1114,32 @@ function pintarCarpetasCalidad(controles) {
         const contrato = contratoCalidadDe(item);
         (porContrato[contrato] = porContrato[contrato] || []).push(item);
     });
+    // Flujo de Masa: un contrato que todavía solo tiene un pedido (sin
+    // controles) también es carpeta (pedido-proceso.js).
+    const pedidosPorContrato = {};
+    if (typeof pedidosVisiblesCalidad === 'function') {
+        pedidosVisiblesCalidad().forEach(p => {
+            const contrato = contratoDelPedido(p);
+            (pedidosPorContrato[contrato] = pedidosPorContrato[contrato] || []).push(p);
+            if (!porContrato[contrato]) porContrato[contrato] = [];
+        });
+    }
 
     const unicos = (lista, campo) => [...new Set(lista.map(i => String(i[campo] || '').trim()).filter(Boolean))];
     carpetasCalidadPintadas = Object.keys(porContrato).map(contrato => {
         const items = porContrato[contrato];   // ya vienen del más nuevo al más viejo
-        const fechas = items.map(i => i["Fecha Analisis"]).filter(Boolean).sort();
+        const pedidos = pedidosPorContrato[contrato] || [];
+        const fechas = items.map(i => i["Fecha Analisis"]).concat(pedidos.map(p => p.Fecha)).filter(Boolean).sort();
+        const lugares = unicos(items, tipoControlActual === "COSECHA" ? "Campo / Establecimiento" : "Planta");
+        unicos(pedidos, "Planta").forEach(pl => { if (!lugares.includes(pl)) lugares.push(pl); });
         return {
             contrato,
             items,
+            pedidos: pedidos.length,
             desde: fechas[0] || '',
             hasta: fechas[fechas.length - 1] || '',
             clientes: unicos(items, "Cliente"),
-            lugares: unicos(items, tipoControlActual === "COSECHA" ? "Campo / Establecimiento" : "Planta"),
+            lugares,
             kg: items.reduce((t, i) => t + (Number(i["Kg"]) || 0), 0),
             pendientes: items.filter(i => i._pendienteSync).length
         };
@@ -1143,6 +1167,7 @@ function pintarCarpetasCalidad(controles) {
                     <span class="cal-carpeta-nombre"><i class="fas fa-folder"></i> ${escapeHtml(c.contrato || 'Sin contrato')}</span>
                     <span class="cal-carpeta-cantidad">${n} control${n === 1 ? '' : 'es'}</span>
                 </div>
+                ${c.pedidos ? `<div class="cal-carpeta-dato">Pedidos de proceso: <b>${c.pedidos}</b></div>` : ''}
                 ${c.clientes.length ? `<div class="cal-carpeta-dato">Cliente: <b>${escapeHtml(resumen(c.clientes))}</b></div>` : ''}
                 ${c.lugares.length ? `<div class="cal-carpeta-dato">${etiquetaLugar}: <b>${escapeHtml(resumen(c.lugares))}</b></div>` : ''}
                 <div class="cal-carpeta-dato">${escapeHtml(periodo)}${c.kg ? ` · <b>${formatNumeroAR(c.kg, 0)} kg</b>` : ''}</div>
@@ -1163,22 +1188,40 @@ function pintarCarpetasProcesoCalidad(controles) {
         const clave = claveProcesoCalidad(item);
         (porProceso[clave] = porProceso[clave] || []).push(item);
     });
+    // Un proceso con pedido y todavía sin controles también es carpeta: el
+    // pedido es lo primero que se carga (pedido-proceso.js).
+    const hayPedidos = typeof pedidosVisiblesCalidad === 'function';
+    if (hayPedidos) {
+        pedidosVisiblesCalidad()
+            .filter(p => contratoDelPedido(p) === contratoCalidadAbierto)
+            .forEach(p => {
+                const clave = clavePedidoProceso(p);
+                if (!porProceso[clave]) porProceso[clave] = [];
+            });
+    }
 
     const unicos = (lista, campo) => [...new Set(lista.map(i => String(i[campo] || '').trim()).filter(Boolean))];
     procesosCalidadPintados = Object.keys(porProceso).map(clave => {
         const items = porProceso[clave];   // ya vienen del más nuevo al más viejo
-        const fechas = items.map(i => i["Fecha Analisis"]).filter(Boolean).sort();
+        const pedido = hayPedidos ? pedidoDeProceso(contratoCalidadAbierto, clave) : null;
+        const fechas = items.map(i => i["Fecha Analisis"]).concat(pedido ? [pedido.Fecha] : []).filter(Boolean).sort();
+        // Sin controles todavía: los calibres que pidió el pedido
+        const calibres = items.length ? unicos(items, "Calibre")
+            : (pedido ? String(pedido.Calibres || '').split(',').map(s => s.trim()).filter(Boolean) : []);
+        const plantas = unicos(items, "Planta");
+        if (pedido && pedido.Planta && !plantas.includes(pedido.Planta)) plantas.push(pedido.Planta);
         return {
             clave,
-            // Se muestra como lo escribieron en el control más reciente
-            nombre: String(items[0]["N° Proceso"] || '').trim(),
+            // Se muestra como lo escribieron en el control más reciente (o en el pedido)
+            nombre: String((items.length ? items[0]["N° Proceso"] : (pedido ? pedido.N_Proceso : '')) || '').trim(),
             items,
+            pedido,
             desde: fechas[0] || '',
             hasta: fechas[fechas.length - 1] || '',
             // De mayor a menor: 9mm · 8mm · 7mm
-            calibres: unicos(items, "Calibre").sort((a, b) =>
+            calibres: calibres.sort((a, b) =>
                 (parseFloat(b.replace(',', '.')) || 0) - (parseFloat(a.replace(',', '.')) || 0)),
-            plantas: unicos(items, "Planta"),
+            plantas,
             pendientes: items.filter(i => i._pendienteSync).length
         };
     });
@@ -1201,6 +1244,7 @@ function pintarCarpetasProcesoCalidad(controles) {
                     <span class="cal-carpeta-nombre"><i class="fas fa-folder"></i> ${escapeHtml(p.clave ? p.nombre : 'Sin N° de proceso')}</span>
                     <span class="cal-carpeta-cantidad">${n} control${n === 1 ? '' : 'es'}</span>
                 </div>
+                ${hayPedidos && p.clave ? `<div class="cal-carpeta-dato">${etiquetaPedidoProcesoHtml(p.pedido)}</div>` : ''}
                 ${p.calibres.length ? `<div class="cal-carpeta-dato">Calibre: <b>${escapeHtml(p.calibres.join(' · '))}</b></div>` : ''}
                 ${p.plantas.length ? `<div class="cal-carpeta-dato">Planta: <b>${escapeHtml(resumenListaCarpetaCalidad(p.plantas))}</b></div>` : ''}
                 <div class="cal-carpeta-dato">${escapeHtml(periodoCarpetaCalidad(p.desde, p.hasta))}</div>

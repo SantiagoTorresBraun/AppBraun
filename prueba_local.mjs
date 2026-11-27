@@ -15,7 +15,8 @@
 //  - Arriba se ve una franja amarilla "MODO PRUEBA": si no está, NO es esto.
 //
 //  Lo que no se simula: Calidad, Producción, Ticketera, correo y agente
-//  devuelven listas vacías u "ok". Sirve para Orden de Carga y Transporte.
+//  devuelven listas vacías u "ok". Sirve para Orden de Carga, Transporte y
+//  Pedido de Proceso (Calidad › Flujo de Masa).
 //  NO es parte de la app: no va en el service worker ni lo carga index.html.
 // ============================================================================
 import http from 'node:http';
@@ -123,11 +124,21 @@ const BACKEND_SIMULADO = String.raw`
         e.ordenes.unshift(o);
       } else if (accion === 'eliminar_oc') {
         e.ordenes = e.ordenes.filter(function (o) { return o.Id_OC !== d.Id_OC; });
+      } else if (accion === 'guardar_pedido_proceso' || accion === 'actualizar_pedido_proceso') {
+        e.pedidos = e.pedidos || [];
+        var previo = e.pedidos.filter(function (p) { return p.Id_Pedido === d.Id_Pedido; })[0];
+        if (accion === 'guardar_pedido_proceso' && previo) { guardar(e); return responder({ status: 'success' }); }
+        var nuevo = sinAdjuntos(d);
+        if (previo) { nuevo.Correo = previo.Correo || ''; nuevo.Estado_Correo = previo.Estado_Correo || ''; }
+        e.pedidos = e.pedidos.filter(function (p) { return p.Id_Pedido !== d.Id_Pedido; }).concat([nuevo]);
+      } else if (accion === 'eliminar_pedido_proceso') {
+        e.pedidos = (e.pedidos || []).filter(function (p) { return p.Id_Pedido !== d.Id_Pedido; });
       } else if (accion === 'enviar_correo_reporte' || accion.indexOf('actualizar_estado_correo') === 0) {
         // NO sale ningún correo: se anota como si hubiera salido.
         var estado = d.Estado_Correo || ('Enviado a ' + d.Correo + ' (simulado)');
-        var lista = d.Tipo_Reporte === 'oc' || accion === 'actualizar_estado_correo_oc' ? e.ordenes : e.cargas;
-        var campo = lista === e.ordenes ? 'Id_OC' : 'Id_Carga';
+        var esPedido = d.Tipo_Reporte === 'pedido' || accion === 'actualizar_estado_correo_pedido';
+        var lista = esPedido ? (e.pedidos || []) : (d.Tipo_Reporte === 'oc' || accion === 'actualizar_estado_correo_oc' ? e.ordenes : e.cargas);
+        var campo = esPedido ? 'Id_Pedido' : (lista === e.ordenes ? 'Id_OC' : 'Id_Carga');
         var id = d[campo] || d.Id_Carga;
         lista.forEach(function (r) { if (r[campo] === id) { r.Correo = d.Correo; r.Estado_Correo = estado; } });
         if (accion === 'enviar_correo_reporte') {
@@ -142,6 +153,7 @@ const BACKEND_SIMULADO = String.raw`
     }
 
     if (u.indexOf('action=read_oc') !== -1) return responder(e.ordenes);
+    if (u.indexOf('action=read_pedidos_proceso') !== -1) return responder(e.pedidos || []);
     if (/action=read(&|$)/.test(u)) return responder(e.cargas);
     return responder([]);
   };

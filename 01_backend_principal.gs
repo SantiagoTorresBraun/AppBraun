@@ -180,6 +180,12 @@ function doPost(e) {
     if (accion === "guardar_muestreo")    return guardarMuestreo(data);
     if (accion === "actualizar_muestreo") return actualizarMuestreo(data);
     if (accion === "eliminar_muestreo")   return eliminarMuestreo(data);
+    // ==================== PEDIDO DE PROCESO (08_pedido_proceso.gs) ====================
+    // Hoja propia ("Pedido_Proceso"); no toca ninguna otra.
+    if (accion === "guardar_pedido_proceso")          return guardarPedidoProceso(data);
+    if (accion === "actualizar_pedido_proceso")       return actualizarPedidoProceso(data);
+    if (accion === "eliminar_pedido_proceso")         return eliminarPedidoProceso(data);
+    if (accion === "actualizar_estado_correo_pedido") return actualizarEstadoCorreoDePedido(data);
     // ==================== NUEVO: ORDEN DE CARGA ====================
     // El paso previo al Control de Transporte. Vive en 05_orden_carga.gs.
     if (accion === "guardar_oc")    return guardarOrdenCarga(data);
@@ -584,6 +590,8 @@ function enviarReportePorCorreoInterno(data) {
         marcarEstadoCorreoCalidad(data.Id_Calidad, data.Grano, data.Correo, estado);
       } else if (data.Tipo_Reporte === "oc") {
         marcarEstadoCorreoOC(data.Id_OC, data.Correo, estado);   // 05_orden_carga.gs
+      } else if (data.Tipo_Reporte === "pedido") {
+        marcarEstadoCorreoPedido(data.Id_Pedido, data.Correo, estado);   // 08_pedido_proceso.gs
       } else {
         marcarEstadoCorreo(data.Id_Carga, data.Correo, estado);
       }
@@ -715,6 +723,10 @@ function doGet(e) {
     // ==================== NUEVO: ORDEN DE CARGA ====================
     if (e && e.parameter && e.parameter.action === "read_oc") {
       return leerOrdenesCarga();
+    }
+    // ==================== PEDIDO DE PROCESO ====================
+    if (e && e.parameter && e.parameter.action === "read_pedidos_proceso") {
+      return leerPedidosProceso();   // 08_pedido_proceso.gs
     }
     // ==========================================================
 

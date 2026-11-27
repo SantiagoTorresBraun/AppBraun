@@ -264,6 +264,51 @@ const REPORTES_CORREO = {
         },
         pieAdjunto: 'Se adjunta la orden completa en PDF (cada camión, sus cartas de porte y los lotes a cargar).',
         notaDatos: 'los datos generales de la orden (número, fecha, grano, destino, camiones y totales)'
+    },
+
+    // Pedido de Proceso (Flujo de Masa): la oficina se lo manda a la planta.
+    // El PDF y los textos salen de pedido-proceso.js.
+    pedido: {
+        etiqueta: 'Pedido de Proceso',
+        campoId: 'Id_Pedido',
+        accionEstado: 'actualizar_estado_correo_pedido',
+        generarPdf: function (dataString) {
+            return generarPDFPedido(JSON.parse(decodeURIComponent(escape(atob(dataString)))), 'blob');
+        },
+        asunto: function (item) {
+            const grano = (typeof nombreGranoCalidad === 'function') ? nombreGranoCalidad(item.Grano) : (item.Grano || '');
+            return ['Pedido de proceso ' + (item.N_Proceso || ''), item.Contrato_FM, grano]
+                .map(function (p) { return String(p || '').trim(); }).filter(Boolean).join(' · ');
+        },
+        introMensaje: function (item) {
+            const grano = (typeof nombreGranoCalidad === 'function') ? nombreGranoCalidad(item.Grano) : (item.Grano || '');
+            const kg = (typeof formatNumeroAR === 'function') ? formatNumeroAR(item.Kg_MP || 0, 0) : (item.Kg_MP || '');
+            return 'Les enviamos el pedido de proceso ' + (item.N_Proceso || '') + ' del contrato ' + (item.Contrato_FM || '')
+                 + ': ' + kg + ' kg de ' + grano
+                 + (item.Calibres ? ', calibres ' + item.Calibres : '')
+                 + (item.Merma_Solicitada ? ', merma solicitada ' + ((typeof formatNumeroAR === 'function') ? formatNumeroAR(item.Merma_Solicitada, 2) : item.Merma_Solicitada) + ' %' : '') + '.\n'
+                 + 'El detalle está en el PDF adjunto.';
+        },
+        filas: function (item) {
+            const grano = (typeof nombreGranoCalidad === 'function') ? nombreGranoCalidad(item.Grano) : (item.Grano || '');
+            const kg = item.Kg_MP ? ((typeof formatNumeroAR === 'function') ? formatNumeroAR(item.Kg_MP, 0) : item.Kg_MP) + ' kg' : '';
+            return [
+                ['N° de proceso', item.N_Proceso],
+                ['Fecha', item.Fecha],
+                ['Planta', item.Planta],
+                ['Grano', grano],
+                ['Contrato de flujo de masa', item.Contrato_FM],
+                ['Contrato de producción', item.Contrato_Produccion],
+                ['Contrato comercial', item.Contrato_Comercial],
+                ['Kg de materia prima a procesar', kg],
+                ['Merma solicitada', item.Merma_Solicitada ? ((typeof formatNumeroAR === 'function') ? formatNumeroAR(item.Merma_Solicitada, 2) : item.Merma_Solicitada) + ' %' : ''],
+                ['Calibres a seleccionar', item.Calibres],
+                ['Calidad', item.Calidad],
+                ['Observaciones', item.Observaciones]
+            ];
+        },
+        pieAdjunto: 'Se adjunta el pedido de proceso en PDF.',
+        notaDatos: 'los datos del pedido (proceso, contratos, planta, kilos, merma, calibres y calidad)'
     }
 };
 
@@ -272,12 +317,14 @@ const REPORTES_CORREO = {
 function listaEnMemoriaDe(tipo) {
     if (tipo === 'calidad') return (typeof historialCalidad !== 'undefined') ? historialCalidad : null;
     if (tipo === 'oc') return (typeof ocHistorialRemoto !== 'undefined') ? ocHistorialRemoto : null;
+    if (tipo === 'pedido') return (typeof pedidosProceso !== 'undefined') ? pedidosProceso : null;
     return (typeof historialGeneral !== 'undefined') ? historialGeneral : null;
 }
 
 function almacenLocalDe(tipo) {
     if (tipo === 'calidad') return 'controles_calidad';
     if (tipo === 'oc') return 'ordenes_carga';
+    if (tipo === 'pedido') return 'pedidos_proceso';   // no hay cola local: los pedidos se guardan solo con conexión
     return 'controles_carga';
 }
 
@@ -588,6 +635,7 @@ function enviarConBackend(datos) {
         Id_Carga: datos.idCarga,
         Id_Calidad: datos.idCarga,
         Id_OC: datos.idCarga,
+        Id_Pedido: datos.idCarga,
         Grano: datos.grano || '',
         Correo: datos.para,
         Correo_Cc: datos.cc || '',
@@ -781,6 +829,7 @@ async function registrarEstadoCorreo(item, tipo, correo, estado, via) {
                 Id_Carga: id,          // Control de Carga
                 Id_Calidad: id,        // Control de Calidad
                 Id_OC: id,             // Orden de Carga
+                Id_Pedido: id,         // Pedido de Proceso
                 Grano: item.Grano || '',
                 Correo: correo,
                 Estado_Correo: estado
@@ -810,6 +859,8 @@ function repintarHistorial(tipo) {
         if (typeof filtrarYRenderizarCalidad === 'function') filtrarYRenderizarCalidad();
     } else if (tipo === 'oc') {
         if (typeof ocRenderHistorial === 'function') ocRenderHistorial();
+    } else if (tipo === 'pedido') {
+        if (typeof filtrarYRenderizarCalidad === 'function') filtrarYRenderizarCalidad();
     } else if (typeof filtrarYRenderizarTabla === 'function') {
         filtrarYRenderizarTabla();
     }
@@ -935,6 +986,7 @@ function nombreArchivoPdf(item, tipo) {
         return 'Calidad_' + String(grano).replace(/\s+/g, '_') + '_' + (item['Fecha Analisis'] || '') + '_' + (item['Id_Calidad'] || '') + '.pdf';
     }
     if (tipo === 'oc') return 'Orden_de_Carga_' + (item.Nro_OC || 'Braun') + '.pdf';
+    if (tipo === 'pedido') return nombreArchivoPedido(item);
     return 'Reporte_Carga_' + (item.Tipo_Carga || 'PT') + '_' + (item.Id_Carga || 'Braun') + '.pdf';
 }
 

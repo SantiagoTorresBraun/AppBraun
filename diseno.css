@@ -637,6 +637,57 @@ body[data-vista="view-menu-principal"] #header-title { visibility: hidden; }
 .btn-nuevo-registro-floating:hover { transform: none; box-shadow: none; background: #fdf2f2; }
 
 /* -----------------------------------------------------------------------------
+   PEDIDO DE PROCESO (Flujo de Masa, pedido-proceso.js)
+   ----------------------------------------------------------------------------- */
+.cal-botones-encabezado { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 768px) {
+    .cal-botones-encabezado { width: 100%; }
+    .cal-botones-encabezado .btn-nuevo-registro-floating { flex: 1 1 160px; }
+}
+.ped-etiqueta { display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.ped-etiqueta-enviado { background: #dcfce7; color: #166534; }
+.ped-etiqueta-pendiente { background: #fef3c7; color: #92400e; }
+.ped-etiqueta-sin { background: #f3f4f6; color: #4b5563; }
+.ped-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.ped-chip {
+    min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid #d1d5db;
+    background: #fff; color: var(--tinta-2); font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+.ped-chip.activo { background: var(--rojo); border-color: var(--rojo); color: #fff; }
+.ped-chip:focus-visible { outline: none; box-shadow: var(--foco); }
+.ped-panel {
+    background: #fff; border: 1px solid var(--linea); border-radius: var(--radio);
+    padding: 16px 18px; box-shadow: var(--sombra-1); display: flex; flex-direction: column; gap: 12px;
+}
+.ped-panel-seguimiento { margin-top: 16px; }
+.ped-panel-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ped-panel-titulo { font-size: 1rem; font-weight: 650; color: var(--tinta); display: inline-flex; align-items: center; gap: 8px; }
+.ped-panel-titulo i { color: var(--rojo); }
+.ped-datos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 16px; }
+.ped-dato { display: flex; flex-direction: column; gap: 2px; }
+.ped-dato span { font-size: 0.75rem; color: var(--tinta-3); }
+.ped-dato b { font-size: 0.92rem; color: var(--tinta); font-weight: 600; }
+.ped-observaciones { margin: 0; font-size: 0.88rem; color: var(--tinta-2); background: #f9fafb; border-radius: 8px; padding: 10px 12px; white-space: pre-line; }
+.ped-estado-correo { margin: 0; font-size: 0.8rem; color: var(--tinta-3); }
+.ped-vacio { margin: 0; font-size: 0.88rem; color: var(--tinta-3); }
+.ped-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.ped-boton {
+    min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--linea); background: #fff;
+    color: var(--tinta-2); font-size: 0.88rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+}
+.ped-boton:hover { border-color: rgba(183, 28, 28, 0.35); color: var(--rojo); }
+.ped-boton-principal { background: var(--rojo); border-color: var(--rojo); color: #fff; }
+.ped-boton-principal:hover { background: #9a1717; color: #fff; }
+.ped-boton-peligro { color: #c62828; }
+.ped-subtitulo { margin: 18px 2px 10px; font-size: 0.95rem; font-weight: 650; color: var(--tinta); display: flex; align-items: center; gap: 8px; }
+.ped-subtitulo i { color: var(--rojo); }
+#form-pedido textarea {
+    width: 100%; box-sizing: border-box; min-height: 96px; padding: 12px; border: 1px solid var(--color-border, #e5e7eb);
+    border-radius: 4px; font: inherit; font-size: 1rem; resize: vertical; outline: none;
+}
+#form-pedido textarea:focus { border-color: var(--rojo); box-shadow: 0 0 0 2px rgba(183, 28, 28, 0.1); }
+
+/* -----------------------------------------------------------------------------
    ASISTENTE: el gaucho (gaucho.svg) en el botón flotante y en el chat
    ----------------------------------------------------------------------------- */
 .fab-agente-ia { width: 64px; height: 64px; background: #fbe3b8; }

@@ -14,6 +14,19 @@
 
 const NOVEDADES = [
     {
+        id: 36,
+        version: 'v36',
+        fecha: '2026-11-27',
+        titulo: 'Flujo de Masa: Pedido de Proceso',
+        importante: false,
+        items: [
+            'Nuevo botón "Nuevo Pedido" en Control de Calidad › Flujo de Masa.',
+            'El pedido (kg, merma, calibres y calidad) se guarda en la carpeta del proceso y crea la carpeta si no existía.',
+            'Desde la carpeta del proceso se ve el PDF del pedido y se manda por mail a la planta.',
+            'Cada proceso muestra si tiene el pedido enviado, sin enviar o si todavía no tiene pedido.'
+        ]
+    },
+    {
         id: 35,
         version: 'v35',
         fecha: '2026-11-27',

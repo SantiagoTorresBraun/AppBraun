@@ -1,0 +1,563 @@
+// =============================================================================
+// PEDIDO-PROCESO.JS — Pedido de Proceso (Control de Calidad › Flujo de Masa)
+// -----------------------------------------------------------------------------
+// QUÉ ES
+//   La orden que la oficina le manda a la planta para procesar un lote de un
+//   Contrato FM: kg de materia prima, merma solicitada, calibres a seleccionar y
+//   parámetros de calidad. Vive adentro de la carpeta del proceso, junto a los
+//   controles de calidad de ese proceso (calidad.js, secciones 9-B y 9-C):
+//
+//       Flujo de Masa › Contrato FM › N° de Proceso › Pedido + Controles + Seguimiento
+//
+//   Al guardar un pedido nuevo aparece la carpeta del proceso (y la del
+//   contrato, si no existía) y se abre el envío por mail a la planta, que es el
+//   mismo de siempre (correo.js, tipo "pedido").
+//
+// QUÉ NO TOCA
+//   Se guarda en su propia hoja del Sheet ("Pedido_Proceso", 08_pedido_proceso.gs)
+//   y no escribe nada de los controles de calidad. calidad.js solo lo consulta
+//   para dibujar las carpetas, siempre con typeof: si este archivo no estuviera,
+//   las carpetas se ven como antes.
+//
+//   Se guarda SOLO con conexión (es trabajo de oficina, no de campo): no hay
+//   cola offline. Sin señal se ven los pedidos de la última copia guardada.
+//
+//   Un proceso tiene UN pedido: Contrato FM + N° de Proceso + grano no se
+//   repite (lo controla también el backend).
+// =============================================================================
+
+let pedidosProceso = [];                 // los del Sheet (todos los granos)
+let pedidoEnEdicion = null;              // el pedido que se está editando (null = nuevo)
+let pedidoIdNuevo = null;                // id del pedido nuevo: el MISMO en cada reintento
+const pedidoCalibresMarcados = new Set();
+const pedidoCalidadMarcada = new Set();
+
+const PEDIDOS_COPIA_LOCAL = 'pedidos_proceso';
+const PEDIDO_PARAMETROS_CALIDAD = ['BZ', 'SZ', 'Volátil', 'TD'];
+
+function esFlujoDeMasaAbierto() {
+    return typeof tipoControlActual !== 'undefined' && tipoControlActual === 'FLUJO DE MASA';
+}
+
+// -----------------------------------------------------------------------------
+// 1. CARGA DE LOS PEDIDOS
+// -----------------------------------------------------------------------------
+
+// Lo llama abrirModuloCalidad: el botón "Nuevo Pedido" solo existe en Flujo de Masa.
+function alAbrirModuloCalidadPedidos() {
+    const boton = document.getElementById('btn-nuevo-pedido');
+    if (boton) boton.classList.toggle('hidden', !esFlujoDeMasaAbierto());
+    ocultarFormularioPedido();
+    if (esFlujoDeMasaAbierto()) cargarPedidosProceso();
+}
+
+function cargarPedidosProceso() {
+    if (!navigator.onLine) { restaurarCopiaPedidos(); repintarCarpetasConPedidos(); return Promise.resolve(); }
+    return fetch(urlBackend('read_pedidos_proceso'))
+        .then(res => res.json())
+        .then(data => {
+            // Si el backend todavía no tiene este módulo, ?action desconocida
+            // devuelve el historial de cargas: eso NO son pedidos y se ignora.
+            const parecenPedidos = Array.isArray(data) && (data.length === 0 || data.some(p => p && p.Id_Pedido));
+            if (parecenPedidos) {
+                pedidosProceso = data.filter(p => p && p.Id_Pedido);
+                if (typeof guardarHistorialLocal === 'function') guardarHistorialLocal(PEDIDOS_COPIA_LOCAL, pedidosProceso);
+            } else {
+                console.warn('[pedidos] El servidor no devolvió pedidos; se conserva lo que había.');
+                restaurarCopiaPedidos();
+            }
+        })
+        .catch(err => {
+            console.warn('[pedidos] No se pudieron leer los pedidos:', err);
+            restaurarCopiaPedidos();
+        })
+        .then(repintarCarpetasConPedidos);
+}
+
+function restaurarCopiaPedidos() {
+    if (pedidosProceso.length || typeof leerHistorialLocal !== 'function') return;
+    const copia = leerHistorialLocal(PEDIDOS_COPIA_LOCAL);
+    if (copia) pedidosProceso = copia.registros.filter(p => p && p.Id_Pedido);
+}
+
+function repintarCarpetasConPedidos() {
+    const historialVisible = !document.getElementById('tab-content-historial-calidad').classList.contains('hidden');
+    if (esFlujoDeMasaAbierto() && historialVisible && typeof filtrarYRenderizarCalidad === 'function') {
+        filtrarYRenderizarCalidad();
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 2. CONSULTAS QUE USA calidad.js PARA LAS CARPETAS
+// -----------------------------------------------------------------------------
+function clavePedidoProceso(pedido) {
+    return String(pedido.N_Proceso || '').toUpperCase().replace(/[\s\-_.]/g, '');
+}
+
+function contratoDelPedido(pedido) {
+    return String(pedido.Contrato_FM || '').trim();
+}
+
+function pedidosDelGranoActual() {
+    if (typeof granoActual === 'undefined') return [];
+    return pedidosProceso.filter(p => String(p.Grano || 'GARBANZO').toUpperCase() === granoActual);
+}
+
+// Los mismos filtros de arriba del historial (fechas y búsqueda) valen para
+// los pedidos: un contrato que solo tiene pedido aparece si el pedido coincide.
+function pedidoPasaFiltros(pedido) {
+    const txt = (document.getElementById('filter-cal-search').value || '').toLowerCase();
+    const desde = document.getElementById('filter-cal-fecha-desde').value;
+    const hasta = document.getElementById('filter-cal-fecha-hasta').value;
+    const fecha = pedido.Fecha || '';
+    if (desde && fecha && fecha < desde) return false;
+    if (hasta && fecha && fecha > hasta) return false;
+    if (txt) {
+        const buscable = [pedido.Contrato_FM, pedido.Contrato_Produccion, pedido.Contrato_Comercial,
+            pedido.N_Proceso, pedido.Planta, pedido.Observaciones].join(' ').toLowerCase();
+        if (!buscable.includes(txt)) return false;
+    }
+    return true;
+}
+
+// Pedidos que tienen que tener carpeta en la vista actual (solo Flujo de Masa).
+function pedidosVisiblesCalidad() {
+    if (!esFlujoDeMasaAbierto()) return [];
+    return pedidosDelGranoActual().filter(p => contratoDelPedido(p) && clavePedidoProceso(p) && pedidoPasaFiltros(p));
+}
+
+function pedidoDeProceso(contrato, clave) {
+    if (!contrato || !clave) return null;
+    return pedidosDelGranoActual().find(p => contratoDelPedido(p) === contrato && clavePedidoProceso(p) === clave) || null;
+}
+
+// Etiqueta de la tarjeta del proceso: "Pedido enviado", "Pedido sin enviar" o "Sin pedido".
+function etiquetaPedidoProcesoHtml(pedido) {
+    if (!pedido) return '<span class="ped-etiqueta ped-etiqueta-sin">Sin pedido</span>';
+    const enviado = typeof estadoCorreoDeItem === 'function' && estadoCorreoDeItem(pedido) === 'enviado';
+    return enviado
+        ? '<span class="ped-etiqueta ped-etiqueta-enviado">Pedido enviado</span>'
+        : '<span class="ped-etiqueta ped-etiqueta-pendiente">Pedido sin enviar</span>';
+}
+
+// -----------------------------------------------------------------------------
+// 3. PANEL DE LA CARPETA DEL PROCESO (pedido arriba, seguimiento abajo)
+// -----------------------------------------------------------------------------
+// clave: la del proceso abierto, o null si no hay un proceso abierto.
+function pintarPanelProcesoPedido(clave) {
+    const cajaPedido = document.getElementById('cal-proceso-pedido');
+    const cajaSeguimiento = document.getElementById('cal-proceso-seguimiento');
+    if (!cajaPedido || !cajaSeguimiento) return;
+    const visible = !!clave && esFlujoDeMasaAbierto();
+    cajaPedido.classList.toggle('hidden', !visible);
+    cajaSeguimiento.classList.toggle('hidden', !visible);
+    if (!visible) { cajaPedido.innerHTML = ''; cajaSeguimiento.innerHTML = ''; return; }
+
+    const contrato = contratoCalidadAbierto;
+    const pedido = pedidoDeProceso(contrato, clave);
+    let bloquePedido;
+    if (pedido) {
+        const dato = (etiqueta, valor) => valor
+            ? `<div class="ped-dato"><span>${escapeHtml(etiqueta)}</span><b>${escapeHtml(valor)}</b></div>` : '';
+        const kg = pedido.Kg_MP ? formatNumeroAR(pedido.Kg_MP, 0) + ' kg' : '';
+        const merma = pedido.Merma_Solicitada ? formatNumeroAR(pedido.Merma_Solicitada, 2) + ' %' : '';
+        const enviado = typeof estadoCorreoDeItem === 'function' && estadoCorreoDeItem(pedido) === 'enviado';
+        bloquePedido = `
+            <div class="ped-panel-cab">
+                <span class="ped-panel-titulo"><i class="fas fa-file-signature"></i> Pedido de proceso</span>
+                ${etiquetaPedidoProcesoHtml(pedido)}
+            </div>
+            <div class="ped-datos">
+                ${dato('Planta', pedido.Planta)}
+                ${dato('Kg MP a procesar', kg)}
+                ${dato('Merma solicitada', merma)}
+                ${dato('Calibres', pedido.Calibres)}
+                ${dato('Calidad', pedido.Calidad)}
+                ${dato('Contrato de producción', pedido.Contrato_Produccion)}
+                ${dato('Contrato comercial', pedido.Contrato_Comercial)}
+                ${dato('Fecha del pedido', pedido.Fecha)}
+            </div>
+            ${pedido.Observaciones ? `<p class="ped-observaciones">${escapeHtml(pedido.Observaciones)}</p>` : ''}
+            ${pedido.Estado_Correo ? `<p class="ped-estado-correo"><i class="fas fa-envelope"></i> ${escapeHtml(pedido.Estado_Correo)}</p>` : ''}
+            <div class="ped-acciones">
+                <button type="button" class="ped-boton" onclick="generarPDFPedido(${argJs(pedido.Id_Pedido)})"><i class="fas fa-file-pdf"></i> Ver PDF</button>
+                <button type="button" class="ped-boton" onclick="enviarPedidoPorMail(${argJs(pedido.Id_Pedido)})"><i class="fas fa-envelope"></i> ${enviado ? 'Reenviar' : 'Enviar a planta'}</button>
+                <button type="button" class="ped-boton" onclick="editarPedido(${argJs(pedido.Id_Pedido)})"><i class="fas fa-pen"></i> Editar</button>
+                <button type="button" class="ped-boton ped-boton-peligro" onclick="eliminarPedido(${argJs(pedido.Id_Pedido)})" aria-label="Eliminar pedido" title="Eliminar pedido"><i class="fas fa-trash"></i></button>
+            </div>`;
+    } else {
+        bloquePedido = `
+            <div class="ped-panel-cab">
+                <span class="ped-panel-titulo"><i class="fas fa-file-signature"></i> Pedido de proceso</span>
+                ${etiquetaPedidoProcesoHtml(null)}
+            </div>
+            <p class="ped-vacio">Este proceso todavía no tiene pedido cargado.</p>
+            <div class="ped-acciones">
+                <button type="button" class="ped-boton ped-boton-principal" onclick="abrirFormularioPedido()"><i class="fas fa-plus"></i> Cargar pedido</button>
+            </div>`;
+    }
+
+    cajaPedido.innerHTML = `
+        <div class="ped-panel">${bloquePedido}</div>
+        <h4 class="ped-subtitulo"><i class="fas fa-clipboard-check"></i> Controles de calidad</h4>`;
+
+    cajaSeguimiento.innerHTML = `
+        <div class="ped-panel ped-panel-seguimiento">
+            <span class="ped-panel-titulo"><i class="fas fa-chart-line"></i> Seguimiento</span>
+            <p class="ped-vacio">Próxima etapa: acá van a ir las cargas parciales de kg procesados y descartes, con el avance y la merma del proceso.</p>
+        </div>`;
+}
+
+// -----------------------------------------------------------------------------
+// 4. FORMULARIO (nuevo / editar)
+// -----------------------------------------------------------------------------
+function valorCampoPedido(id) {
+    const el = document.getElementById(id);
+    return el ? String(el.value || '').trim() : '';
+}
+
+function ponerCampoPedido(id, valor) {
+    const el = document.getElementById(id);
+    if (el) el.value = valor === undefined || valor === null ? '' : valor;
+}
+
+function calibresDelGranoActual() {
+    const cfg = (typeof CALIDAD_CONFIG !== 'undefined' && CALIDAD_CONFIG[granoActual]) || {};
+    return (cfg.calibres || []).filter(c => !/zaranda/i.test(c));
+}
+
+function listaDesdeTexto(texto) {
+    return String(texto || '').split(/[,·]/).map(s => s.trim()).filter(Boolean);
+}
+
+function pintarChipsPedido() {
+    const chip = (grupo, valor, marcado) =>
+        `<button type="button" class="ped-chip${marcado ? ' activo' : ''}" aria-pressed="${marcado ? 'true' : 'false'}" onclick="alternarChipPedido(${argJs(grupo)}, ${argJs(valor)})">${escapeHtml(valor)}</button>`;
+    // Un calibre guardado que ya no está en la lista del grano se muestra igual, para no perderlo al editar.
+    const calibres = calibresDelGranoActual();
+    pedidoCalibresMarcados.forEach(c => { if (!calibres.includes(c)) calibres.push(c); });
+    const calidad = PEDIDO_PARAMETROS_CALIDAD.slice();
+    pedidoCalidadMarcada.forEach(c => { if (!calidad.includes(c)) calidad.push(c); });
+    document.getElementById('ped-calibres').innerHTML = calibres.map(c => chip('calibre', c, pedidoCalibresMarcados.has(c))).join('');
+    document.getElementById('ped-calidad').innerHTML = calidad.map(c => chip('calidad', c, pedidoCalidadMarcada.has(c))).join('');
+}
+
+function alternarChipPedido(grupo, valor) {
+    const conjunto = grupo === 'calibre' ? pedidoCalibresMarcados : pedidoCalidadMarcada;
+    if (conjunto.has(valor)) conjunto.delete(valor); else conjunto.add(valor);
+    pintarChipsPedido();
+}
+
+// Sin argumentos: pedido nuevo, con el contrato (y el proceso) de la carpeta abierta.
+function abrirFormularioPedido(pedido) {
+    if (!esFlujoDeMasaAbierto()) return;
+    pedidoEnEdicion = pedido || null;
+    if (!pedido) {
+        pedidoIdNuevo = 'PED-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+    }
+
+    let contrato = '', proceso = '';
+    if (pedido) {
+        contrato = pedido.Contrato_FM; proceso = pedido.N_Proceso;
+    } else if (contratoCalidadAbierto) {
+        contrato = contratoCalidadAbierto;
+        const abierto = (typeof procesosCalidadPintados !== 'undefined')
+            ? procesosCalidadPintados.find(p => p.clave && p.clave === procesoCalidadAbierto) : null;
+        if (abierto) proceso = abierto.nombre;
+    }
+
+    ponerCampoPedido('ped-contrato-fm', contrato);
+    ponerCampoPedido('ped-contrato-prod', pedido ? pedido.Contrato_Produccion : '');
+    ponerCampoPedido('ped-contrato-com', pedido ? pedido.Contrato_Comercial : '');
+    ponerCampoPedido('ped-proceso', proceso);
+    ponerCampoPedido('ped-kg', pedido && pedido.Kg_MP ? valorPlanoParaEditar(pedido.Kg_MP) : '');
+    ponerCampoPedido('ped-merma', pedido && pedido.Merma_Solicitada ? valorPlanoParaEditar(pedido.Merma_Solicitada) : '');
+    ponerCampoPedido('ped-observaciones', pedido ? pedido.Observaciones : '');
+    if (typeof poblarSelect === 'function') {
+        poblarSelect(document.getElementById('ped-planta'), 'plantaCalidad', pedido ? pedido.Planta : '');
+    }
+
+    pedidoCalibresMarcados.clear();
+    pedidoCalidadMarcada.clear();
+    if (pedido) {
+        listaDesdeTexto(pedido.Calibres).forEach(c => pedidoCalibresMarcados.add(c));
+        listaDesdeTexto(pedido.Calidad).forEach(c => pedidoCalidadMarcada.add(c));
+    }
+    pintarChipsPedido();
+
+    document.getElementById('lbl-titulo-pedido').textContent = pedido
+        ? 'Editar Pedido ' + (pedido.N_Proceso || '') : 'Nuevo Pedido de Proceso';
+    document.getElementById('lbl-grano-pedido').textContent = (typeof nombreGranoActual === 'function') ? nombreGranoActual() : '';
+
+    document.getElementById('tab-content-historial-calidad').classList.add('hidden');
+    document.getElementById('tab-content-nuevo-calidad').classList.add('hidden');
+    document.getElementById('tab-content-pedido-calidad').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function ocultarFormularioPedido() {
+    const tab = document.getElementById('tab-content-pedido-calidad');
+    if (tab) tab.classList.add('hidden');
+}
+
+function cerrarFormularioPedido() {
+    ocultarFormularioPedido();
+    pedidoEnEdicion = null;
+    document.getElementById('tab-content-historial-calidad').classList.remove('hidden');
+    if (typeof filtrarYRenderizarCalidad === 'function') filtrarYRenderizarCalidad();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function editarPedido(idPedido) {
+    const pedido = pedidosProceso.find(p => p.Id_Pedido === idPedido);
+    if (pedido) abrirFormularioPedido(pedido);
+}
+
+// Los calibres en el orden de la lista del grano (no en el orden en que se tocaron).
+function calibresMarcadosEnOrden() {
+    const orden = calibresDelGranoActual();
+    return Array.from(pedidoCalibresMarcados).sort((a, b) => {
+        const ia = orden.indexOf(a), ib = orden.indexOf(b);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+}
+
+function calidadMarcadaEnOrden() {
+    return Array.from(pedidoCalidadMarcada).sort((a, b) => {
+        const ia = PEDIDO_PARAMETROS_CALIDAD.indexOf(a), ib = PEDIDO_PARAMETROS_CALIDAD.indexOf(b);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+}
+
+async function guardarPedidoDesdeFormulario(evento) {
+    if (evento) evento.preventDefault();
+
+    const kg = parseNumeroAR(valorCampoPedido('ped-kg'));
+    const mermaTexto = valorCampoPedido('ped-merma');
+    const pedido = {
+        Id_Pedido: pedidoEnEdicion ? pedidoEnEdicion.Id_Pedido : pedidoIdNuevo,
+        Fecha: pedidoEnEdicion ? (pedidoEnEdicion.Fecha || hoyLocalISO()) : hoyLocalISO(),
+        Grano: granoActual,
+        Contrato_FM: valorCampoPedido('ped-contrato-fm').toUpperCase(),
+        Contrato_Produccion: valorCampoPedido('ped-contrato-prod').toUpperCase(),
+        Contrato_Comercial: valorCampoPedido('ped-contrato-com').toUpperCase(),
+        N_Proceso: valorCampoPedido('ped-proceso'),
+        Planta: valorCampoPedido('ped-planta'),
+        Kg_MP: kg > 0 ? String(kg) : '',
+        Merma_Solicitada: mermaTexto ? String(parseNumeroUsuario(mermaTexto)) : '',
+        Calibres: calibresMarcadosEnOrden().join(', '),
+        Calidad: calidadMarcadaEnOrden().join(', '),
+        Observaciones: valorCampoPedido('ped-observaciones'),
+        usuario_registro: (typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''
+    };
+
+    const faltan = [];
+    if (!pedido.Contrato_FM) faltan.push('el Contrato de Flujo de Masa');
+    if (!pedido.N_Proceso) faltan.push('el N° de Proceso');
+    if (!pedido.Planta) faltan.push('la planta');
+    if (!pedido.Kg_MP) faltan.push('los kg a procesar');
+    if (faltan.length) { alert('Falta completar ' + faltan.join(', ') + '.'); return; }
+
+    const clave = clavePedidoProceso(pedido);
+    const repetido = pedidosProceso.find(p => p.Id_Pedido !== pedido.Id_Pedido &&
+        String(p.Grano || '').toUpperCase() === granoActual &&
+        contratoDelPedido(p) === pedido.Contrato_FM && clavePedidoProceso(p) === clave);
+    if (repetido) {
+        alert('El proceso ' + pedido.N_Proceso + ' del contrato ' + pedido.Contrato_FM +
+            ' ya tiene un pedido. Abrí su carpeta y editalo en lugar de cargar otro.');
+        return;
+    }
+
+    if (!navigator.onLine) {
+        alert('Sin conexión no se puede guardar el pedido. Probá de nuevo cuando vuelva la señal; lo que cargaste queda en pantalla.');
+        return;
+    }
+
+    const boton = document.getElementById('btn-guardar-pedido');
+    const textoOriginal = boton.innerHTML;
+    boton.disabled = true;
+    boton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando...';
+    const esNuevo = !pedidoEnEdicion;
+    try {
+        const resultado = await enviarAlBackend(Object.assign({
+            _accion: esNuevo ? 'guardar_pedido_proceso' : 'actualizar_pedido_proceso'
+        }, pedido));
+        if (!resultado || !resultado.confirmado) {
+            // Puede haber llegado o no. Reintentar es seguro: el id es el mismo
+            // y el backend no lo guarda dos veces.
+            alert('No se pudo confirmar que el pedido se guardó (la conexión respondió mal). ' +
+                'Tocá "Guardar pedido" de nuevo: no se duplica.');
+            return;
+        }
+
+        // Se conserva la constancia del mail de un pedido editado
+        if (!esNuevo) {
+            pedido.Correo = pedidoEnEdicion.Correo || '';
+            pedido.Estado_Correo = pedidoEnEdicion.Estado_Correo || '';
+        }
+        pedidosProceso = pedidosProceso.filter(p => p.Id_Pedido !== pedido.Id_Pedido).concat([pedido]);
+        if (typeof guardarHistorialLocal === 'function') guardarHistorialLocal(PEDIDOS_COPIA_LOCAL, pedidosProceso);
+
+        // Se abre la carpeta del proceso: ahí queda el pedido con sus controles
+        vistaHistorialCalidad = 'carpetas';
+        contratoCalidadAbierto = pedido.Contrato_FM;
+        procesoCalidadAbierto = clave;
+        pedidoEnEdicion = null;
+        pedidoIdNuevo = null;
+        cerrarFormularioPedido();
+
+        if (esNuevo) {
+            // Mismo paso que en la maqueta: guardar → revisar el mail → enviar.
+            if (typeof abrirModalCorreo === 'function') abrirModalCorreo(pedido, 'pedido');
+        } else if (typeof avisoCorreo === 'function') {
+            avisoCorreo('Pedido actualizado. Si cambió algo que la planta tiene que saber, reenvialo desde "Reenviar".', 'info');
+        }
+    } catch (error) {
+        console.error('No se pudo guardar el pedido:', error);
+        alert('No se pudo guardar el pedido: ' + (error.message || 'error desconocido'));
+    } finally {
+        boton.disabled = false;
+        boton.innerHTML = textoOriginal;
+    }
+}
+
+async function eliminarPedido(idPedido) {
+    const pedido = pedidosProceso.find(p => p.Id_Pedido === idPedido);
+    if (!pedido) return;
+    if (!confirm('¿Eliminar el pedido del proceso ' + (pedido.N_Proceso || '') + '?\n\n' +
+        'Los controles de calidad del proceso NO se borran.')) return;
+    if (!navigator.onLine) { alert('Sin conexión no se puede eliminar el pedido.'); return; }
+    try {
+        const resultado = await enviarAlBackend({ _accion: 'eliminar_pedido_proceso', Id_Pedido: idPedido });
+        if (!resultado || !resultado.confirmado) {
+            alert('No se pudo confirmar que el pedido se eliminó. Probá de nuevo.');
+            return;
+        }
+        pedidosProceso = pedidosProceso.filter(p => p.Id_Pedido !== idPedido);
+        if (typeof guardarHistorialLocal === 'function') guardarHistorialLocal(PEDIDOS_COPIA_LOCAL, pedidosProceso);
+        if (typeof filtrarYRenderizarCalidad === 'function') filtrarYRenderizarCalidad();
+    } catch (error) {
+        alert('No se pudo eliminar el pedido: ' + (error.message || 'error desconocido'));
+    }
+}
+
+function enviarPedidoPorMail(idPedido) {
+    const pedido = pedidosProceso.find(p => p.Id_Pedido === idPedido);
+    if (pedido && typeof abrirModalCorreo === 'function') abrirModalCorreo(pedido, 'pedido');
+}
+
+// -----------------------------------------------------------------------------
+// 5. PDF DEL PEDIDO (el mismo para "Ver PDF" y para el adjunto del mail)
+// -----------------------------------------------------------------------------
+function nombreArchivoPedido(pedido) {
+    const limpio = t => String(t || '').replace(/[\\\/:*?"<>|\s]+/g, '_');
+    return 'Pedido_Proceso_' + (limpio(pedido.N_Proceso) || 'Braun') + '_' + limpio(pedido.Contrato_FM) + '.pdf';
+}
+
+function generarPDFPedido(pedidoOId, modo) {
+    const paraAdjuntar = modo === 'blob';
+    const pedido = (typeof pedidoOId === 'string')
+        ? pedidosProceso.find(p => p.Id_Pedido === pedidoOId) : pedidoOId;
+    if (!pedido) {
+        if (paraAdjuntar) throw new Error('No encontré ese pedido.');
+        alert('No encontré ese pedido.');
+        return;
+    }
+
+    try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+        const ROJO = [183, 28, 28], GRIS = [40, 40, 40], GRIS_CLARO = [110, 110, 110];
+        const X = 14, ANCHO = 182;
+        const grano = (typeof nombreGranoCalidad === 'function') ? nombreGranoCalidad(pedido.Grano) : (pedido.Grano || '');
+
+        // Banner rojo con el N° de proceso
+        doc.setFillColor(...ROJO);
+        doc.rect(0, 0, 210, 32, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(19);
+        doc.text('Pedido de Proceso', X, 17);
+        doc.setFontSize(12);
+        doc.text('N° ' + (pedido.N_Proceso || '-'), X, 26);
+        try {
+            if (typeof LOGO_BRAUN_BLANCO !== 'undefined') doc.addImage(LOGO_BRAUN_BLANCO, 'PNG', 150, 4.5, 44, 23.6);
+        } catch (logoErr) { console.error('No se pudo insertar el logo:', logoErr); }
+
+        let y = 44;
+        const titulo = (texto) => {
+            doc.setTextColor(...ROJO);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(10);
+            doc.text(texto.toUpperCase(), X, y);
+            doc.setDrawColor(...ROJO);
+            doc.setLineWidth(0.4);
+            doc.line(X, y + 1.5, X + ANCHO, y + 1.5);
+            y += 8;
+        };
+        const fila = (etiqueta, valor) => {
+            doc.setTextColor(...GRIS_CLARO);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9.5);
+            doc.text(etiqueta, X, y);
+            doc.setTextColor(...GRIS);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(10.5);
+            const lineas = doc.splitTextToSize(String(valor || '-'), ANCHO - 62);
+            doc.text(lineas, X + 62, y);
+            y += 7 * Math.max(1, lineas.length);
+        };
+
+        titulo('Datos del pedido');
+        fila('Fecha', pedido.Fecha);
+        fila('Planta', pedido.Planta);
+        fila('Grano', grano);
+        y += 3;
+
+        titulo('Contratos');
+        fila('Contrato de Flujo de Masa', pedido.Contrato_FM);
+        fila('Contrato de Producción', pedido.Contrato_Produccion);
+        fila('Contrato Comercial', pedido.Contrato_Comercial);
+        y += 3;
+
+        titulo('Qué se pide');
+        fila('Kg de MP a procesar', pedido.Kg_MP ? formatNumeroAR(pedido.Kg_MP, 0) + ' kg' : '-');
+        fila('Merma solicitada', pedido.Merma_Solicitada ? formatNumeroAR(pedido.Merma_Solicitada, 2) + ' %' : '-');
+        fila('Calibres a seleccionar', pedido.Calibres);
+        fila('Calidad', pedido.Calidad);
+        y += 3;
+
+        titulo('Observaciones');
+        doc.setTextColor(...GRIS);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10.5);
+        const obs = doc.splitTextToSize(pedido.Observaciones || 'Sin observaciones.', ANCHO);
+        doc.text(obs, X, y);
+        y += 6 * obs.length;
+
+        // Firmas, abajo de todo
+        const yFirma = Math.max(y + 25, 250);
+        doc.setDrawColor(150, 150, 150);
+        doc.setLineWidth(0.3);
+        doc.line(X, yFirma, X + 80, yFirma);
+        doc.line(X + 102, yFirma, X + ANCHO, yFirma);
+        doc.setTextColor(...GRIS_CLARO);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.text('Solicitó (Braun)', X, yFirma + 5);
+        doc.text('Recibió (planta)', X + 102, yFirma + 5);
+        doc.setTextColor(...GRIS);
+        doc.setFont('helvetica', 'bold');
+        doc.text(String(pedido.usuario_registro || ''), X, yFirma + 10);
+
+        if (typeof agregarPiePagina === 'function') agregarPiePagina(doc);
+
+        const nombreArchivo = nombreArchivoPedido(pedido);
+        if (paraAdjuntar) return { doc: doc, nombreArchivo: nombreArchivo, item: pedido };
+        doc.save(nombreArchivo);
+    } catch (err) {
+        console.error('No se pudo generar el PDF del pedido:', err);
+        if (paraAdjuntar) throw err;
+        alert('Ocurrió un inconveniente al generar el PDF del pedido.');
+    }
+}
