@@ -133,6 +133,15 @@ const BACKEND_SIMULADO = String.raw`
         e.pedidos = e.pedidos.filter(function (p) { return p.Id_Pedido !== d.Id_Pedido; }).concat([nuevo]);
       } else if (accion === 'eliminar_pedido_proceso') {
         e.pedidos = (e.pedidos || []).filter(function (p) { return p.Id_Pedido !== d.Id_Pedido; });
+      } else if (accion === 'guardar_carga_parcial' || accion === 'actualizar_carga_parcial') {
+        e.seguimiento = (e.seguimiento || []).filter(function (c) { return c.Id_Carga_Parcial !== d.Id_Carga_Parcial; }).concat([sinAdjuntos(d)]);
+      } else if (accion === 'eliminar_carga_parcial') {
+        e.seguimiento = (e.seguimiento || []).filter(function (c) { return c.Id_Carga_Parcial !== d.Id_Carga_Parcial; });
+      } else if (accion === 'estado_proceso_pedido') {
+        var fecha = d.Estado_Proceso ? new Date().toISOString().slice(0, 10) : '';
+        (e.pedidos || []).forEach(function (p) { if (p.Id_Pedido === d.Id_Pedido) { p.Estado_Proceso = d.Estado_Proceso; p.Fecha_Finalizado = fecha; } });
+        guardar(e);
+        return responder({ status: 'success', Estado_Proceso: d.Estado_Proceso, Fecha_Finalizado: fecha });
       } else if (accion === 'enviar_correo_reporte' || accion.indexOf('actualizar_estado_correo') === 0) {
         // NO sale ningún correo: se anota como si hubiera salido.
         var estado = d.Estado_Correo || ('Enviado a ' + d.Correo + ' (simulado)');
@@ -154,6 +163,7 @@ const BACKEND_SIMULADO = String.raw`
 
     if (u.indexOf('action=read_oc') !== -1) return responder(e.ordenes);
     if (u.indexOf('action=read_pedidos_proceso') !== -1) return responder(e.pedidos || []);
+    if (u.indexOf('action=read_seguimiento_proceso') !== -1) return responder(e.seguimiento || []);
     if (/action=read(&|$)/.test(u)) return responder(e.cargas);
     return responder([]);
   };

@@ -168,5 +168,59 @@ console.log('\nFórmulas');
 guardarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-7', N_Proceso: 'GI-300', Observaciones: '=IMPORTXML("x")' }));
 ok(!String(filaComoObjeto(hoja().filas.length - 1).Observaciones).startsWith('='), 'un texto con = no queda como fórmula');
 
+// ============================================================================
+console.log('\nSeguimiento: guardar cargas parciales');
+const CARGA = {
+  Id_Carga_Parcial: 'CP-1', Id_Pedido: 'PED-1', Fecha: '2026-11-28',
+  PT_Calibres: JSON.stringify({ '9mm': 40000, '8mm': 26600 }),
+  Desc_Bajo_Zaranda: '8250', Desc_Colorimetrica: '4600', Desc_Prelimpieza: '2150', Desc_Otros: '900',
+  Observaciones: 'Parte del lunes'
+};
+const seg = () => HOJAS['Seguimiento_Proceso'];
+ok(r(leerSeguimientoProceso()).length === 0, 'sin hoja de seguimiento devuelve []');
+ok(r(guardarCargaParcial(Object.assign({}, CARGA))).status === 'success', 'guarda una carga');
+ok(seg() && seg().filas.length === 2, 'la hoja Seguimiento_Proceso se creó con su fila');
+const leida = r(leerSeguimientoProceso())[0];
+ok(leida.PT_Total === '66600', 'PT_Total es la suma de los calibres');
+ok(JSON.parse(leida.PT_Calibres)['9mm'] === 40000, 'el detalle por calibre queda como JSON');
+ok(leida.Desc_Bajo_Zaranda === '8250' && leida.Fecha === '2026-11-28', 'descartes y fecha como texto');
+ok(r(guardarCargaParcial(Object.assign({}, CARGA))).status === 'success' && seg().filas.length === 2, 'el reintento no duplica');
+
+console.log('\nSeguimiento: validaciones');
+ok(r(guardarCargaParcial(Object.assign({}, CARGA, { Id_Carga_Parcial: 'CP-X', Id_Pedido: 'NO-EXISTE' }))).status === 'error', 'no acepta cargas de un pedido inexistente');
+const cero = r(guardarCargaParcial({ Id_Carga_Parcial: 'CP-0', Id_Pedido: 'PED-1', Fecha: '2026-11-28', PT_Calibres: '{"9mm":0}' }));
+ok(cero.status === 'error' && /no tiene kilos/.test(cero.message), 'una carga toda en cero se rechaza');
+ok(r(guardarCargaParcial(Object.assign({}, CARGA, { Id_Carga_Parcial: 'CP-N', Desc_Otros: '-5' }))).status === 'error', 'kilos negativos se rechazan');
+ok(r(guardarCargaParcial(Object.assign({}, CARGA, { Id_Carga_Parcial: 'CP-J', PT_Calibres: '{roto' }))).status === 'error', 'un detalle de calibres roto se rechaza');
+ok(r(guardarCargaParcial(Object.assign({}, CARGA, { Id_Carga_Parcial: 'CP-F', Fecha: '' }))).status === 'error', 'sin fecha se rechaza');
+
+console.log('\nSeguimiento: editar y borrar');
+ok(r(guardarCargaParcial(Object.assign({}, CARGA, { Id_Carga_Parcial: 'CP-2', Fecha: '2026-11-29' }))).status === 'success', 'segunda carga');
+ok(r(actualizarCargaParcial(Object.assign({}, CARGA, { Id_Pedido: 'PED-3', Desc_Otros: '1000' }))).status === 'success', 'edita la carga');
+const editada = r(leerSeguimientoProceso()).find(c => c.Id_Carga_Parcial === 'CP-1');
+ok(editada.Desc_Otros === '1000', 'cambió el descarte');
+ok(editada.Id_Pedido === 'PED-1', 'la carga no se puede mudar a otro pedido');
+const conCargas = r(eliminarPedidoProceso({ Id_Pedido: 'PED-1' }));
+ok(conCargas.status === 'error' && /cargas de seguimiento/.test(conCargas.message), 'no se borra un pedido con cargas');
+
+console.log('\nCierre del proceso');
+const fin = r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: 'Finalizado' }));
+ok(fin.status === 'success' && fin.Estado_Proceso === 'Finalizado', 'finaliza');
+const pedidoFin = r(leerPedidosProceso()).find(p => p.Id_Pedido === 'PED-1');
+ok(pedidoFin.Estado_Proceso === 'Finalizado' && pedidoFin.Fecha_Finalizado !== '', 'queda el estado y la fecha en el pedido');
+ok(hoja().filas[0].includes('Estado_Proceso'), 'la hoja de pedidos ganó las columnas del cierre');
+ok(/finalizado/i.test(r(guardarCargaParcial(Object.assign({}, CARGA, { Id_Carga_Parcial: 'CP-3' }))).message || ''), 'finalizado: no acepta cargas nuevas');
+ok(r(actualizarCargaParcial(Object.assign({}, CARGA))).status === 'error', 'finalizado: no deja editar');
+ok(r(eliminarCargaParcial({ Id_Carga_Parcial: 'CP-2' })).status === 'error', 'finalizado: no deja borrar');
+r(actualizarPedidoProceso(Object.assign({}, PEDIDO, { Kg_MP: '210000' })));
+ok(r(leerPedidosProceso()).find(p => p.Id_Pedido === 'PED-1').Estado_Proceso === 'Finalizado', 'editar el pedido no lo reabre');
+ok(r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: '' })).Estado_Proceso === '', 'reabre');
+ok(r(eliminarCargaParcial({ Id_Carga_Parcial: 'CP-2' })).status === 'success', 'reabierto: deja borrar');
+ok(r(leerSeguimientoProceso()).length === 1, 'queda una carga');
+ok(r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: 'Cualquiera' })).status === 'error', 'un estado desconocido se rechaza');
+
+console.log('\nNo toca otras hojas');
+ok(Object.keys(HOJAS).sort().join() === 'Pedido_Proceso,Seguimiento_Proceso', 'solo existen Pedido_Proceso y Seguimiento_Proceso');
+
 console.log('\n' + pasadas + ' pasaron, ' + fallas + ' fallaron\n');
 process.exit(fallas ? 1 : 0);

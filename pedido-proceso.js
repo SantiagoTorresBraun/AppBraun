@@ -48,7 +48,11 @@ function alAbrirModuloCalidadPedidos() {
     const boton = document.getElementById('btn-nuevo-pedido');
     if (boton) boton.classList.toggle('hidden', !esFlujoDeMasaAbierto());
     ocultarFormularioPedido();
-    if (esFlujoDeMasaAbierto()) cargarPedidosProceso();
+    if (esFlujoDeMasaAbierto()) {
+        cargarPedidosProceso();
+        // Seguimiento (seguimiento-proceso.js): merma y avance de cada proceso
+        if (typeof cargarSeguimientoProceso === 'function') cargarSeguimientoProceso().then(repintarCarpetasConPedidos);
+    }
 }
 
 function cargarPedidosProceso() {
@@ -201,11 +205,11 @@ function pintarPanelProcesoPedido(clave) {
         <div class="ped-panel">${bloquePedido}</div>
         <h4 class="ped-subtitulo"><i class="fas fa-clipboard-check"></i> Controles de calidad</h4>`;
 
-    cajaSeguimiento.innerHTML = `
-        <div class="ped-panel ped-panel-seguimiento">
-            <span class="ped-panel-titulo"><i class="fas fa-chart-line"></i> Seguimiento</span>
-            <p class="ped-vacio">Próxima etapa: acá van a ir las cargas parciales de kg procesados y descartes, con el avance y la merma del proceso.</p>
-        </div>`;
+    if (typeof pintarSeguimientoProceso === 'function') {
+        pintarSeguimientoProceso(cajaSeguimiento, pedido);
+    } else {
+        cajaSeguimiento.innerHTML = '';
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -263,7 +267,13 @@ function abrirFormularioPedido(pedido) {
         contrato = contratoCalidadAbierto;
         const abierto = (typeof procesosCalidadPintados !== 'undefined')
             ? procesosCalidadPintados.find(p => p.clave && p.clave === procesoCalidadAbierto) : null;
-        if (abierto) proceso = abierto.nombre;
+        if (abierto) {
+            proceso = abierto.nombre;
+        } else if (procesoCalidadAbierto && typeof historialCalidad !== 'undefined') {
+            // La carpeta se abrió sin pasar por la grilla: el nombre sale de sus controles
+            const control = historialCalidad.find(i => contratoCalidadDe(i) === contrato && claveProcesoCalidad(i) === procesoCalidadAbierto);
+            proceso = control ? String(control["N° Proceso"] || '').trim() : procesoCalidadAbierto;
+        }
     }
 
     ponerCampoPedido('ped-contrato-fm', contrato);
@@ -390,10 +400,12 @@ async function guardarPedidoDesdeFormulario(evento) {
             return;
         }
 
-        // Se conserva la constancia del mail de un pedido editado
+        // Se conserva la constancia del mail y el cierre de un pedido editado
         if (!esNuevo) {
             pedido.Correo = pedidoEnEdicion.Correo || '';
             pedido.Estado_Correo = pedidoEnEdicion.Estado_Correo || '';
+            pedido.Estado_Proceso = pedidoEnEdicion.Estado_Proceso || '';
+            pedido.Fecha_Finalizado = pedidoEnEdicion.Fecha_Finalizado || '';
         }
         pedidosProceso = pedidosProceso.filter(p => p.Id_Pedido !== pedido.Id_Pedido).concat([pedido]);
         if (typeof guardarHistorialLocal === 'function') guardarHistorialLocal(PEDIDOS_COPIA_LOCAL, pedidosProceso);
@@ -424,6 +436,10 @@ async function guardarPedidoDesdeFormulario(evento) {
 async function eliminarPedido(idPedido) {
     const pedido = pedidosProceso.find(p => p.Id_Pedido === idPedido);
     if (!pedido) return;
+    if (typeof cargasDelPedidoProceso === 'function' && cargasDelPedidoProceso(idPedido).length) {
+        alert('Este pedido tiene cargas de seguimiento. Borralas primero si de verdad querés eliminar el pedido.');
+        return;
+    }
     if (!confirm('¿Eliminar el pedido del proceso ' + (pedido.N_Proceso || '') + '?\n\n' +
         'Los controles de calidad del proceso NO se borran.')) return;
     if (!navigator.onLine) { alert('Sin conexión no se puede eliminar el pedido.'); return; }

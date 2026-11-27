@@ -14,6 +14,19 @@
 
 const NOVEDADES = [
     {
+        id: 37,
+        version: 'v37',
+        fecha: '2026-11-27',
+        titulo: 'Flujo de Masa: seguimiento de merma y avance',
+        importante: false,
+        items: [
+            'En la carpeta de cada proceso con pedido, "Nueva carga parcial" registra el parte de la planta: PT por calibre y descartes.',
+            'Se calcula solo el avance, la merma acumulada y la merma proyectada contra la pedida.',
+            'Si la merma proyectada supera la pedida, el proceso lo avisa en su tarjeta.',
+            '"Finalizar proceso" lo cierra con la merma final; se puede reabrir.'
+        ]
+    },
+    {
         id: 36,
         version: 'v36',
         fecha: '2026-11-27',

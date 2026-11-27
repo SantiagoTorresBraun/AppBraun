@@ -186,6 +186,11 @@ function doPost(e) {
     if (accion === "actualizar_pedido_proceso")       return actualizarPedidoProceso(data);
     if (accion === "eliminar_pedido_proceso")         return eliminarPedidoProceso(data);
     if (accion === "actualizar_estado_correo_pedido") return actualizarEstadoCorreoDePedido(data);
+    // Seguimiento del proceso (cargas parciales) y su cierre, misma hoja aparte
+    if (accion === "guardar_carga_parcial")    return guardarCargaParcial(data);
+    if (accion === "actualizar_carga_parcial") return actualizarCargaParcial(data);
+    if (accion === "eliminar_carga_parcial")   return eliminarCargaParcial(data);
+    if (accion === "estado_proceso_pedido")    return cambiarEstadoProceso(data);
     // ==================== NUEVO: ORDEN DE CARGA ====================
     // El paso previo al Control de Transporte. Vive en 05_orden_carga.gs.
     if (accion === "guardar_oc")    return guardarOrdenCarga(data);
@@ -727,6 +732,9 @@ function doGet(e) {
     // ==================== PEDIDO DE PROCESO ====================
     if (e && e.parameter && e.parameter.action === "read_pedidos_proceso") {
       return leerPedidosProceso();   // 08_pedido_proceso.gs
+    }
+    if (e && e.parameter && e.parameter.action === "read_seguimiento_proceso") {
+      return leerSeguimientoProceso();   // 08_pedido_proceso.gs
     }
     // ==========================================================
 

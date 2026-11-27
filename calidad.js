@@ -1244,7 +1244,7 @@ function pintarCarpetasProcesoCalidad(controles) {
                     <span class="cal-carpeta-nombre"><i class="fas fa-folder"></i> ${escapeHtml(p.clave ? p.nombre : 'Sin N° de proceso')}</span>
                     <span class="cal-carpeta-cantidad">${n} control${n === 1 ? '' : 'es'}</span>
                 </div>
-                ${hayPedidos && p.clave ? `<div class="cal-carpeta-dato">${etiquetaPedidoProcesoHtml(p.pedido)}</div>` : ''}
+                ${hayPedidos && p.clave ? `<div class="cal-carpeta-dato cal-carpeta-etiquetas">${etiquetaPedidoProcesoHtml(p.pedido)}${typeof etiquetasSeguimientoHtml === 'function' ? etiquetasSeguimientoHtml(p.pedido) : ''}</div>` : ''}
                 ${p.calibres.length ? `<div class="cal-carpeta-dato">Calibre: <b>${escapeHtml(p.calibres.join(' · '))}</b></div>` : ''}
                 ${p.plantas.length ? `<div class="cal-carpeta-dato">Planta: <b>${escapeHtml(resumenListaCarpetaCalidad(p.plantas))}</b></div>` : ''}
                 <div class="cal-carpeta-dato">${escapeHtml(periodoCarpetaCalidad(p.desde, p.hasta))}</div>

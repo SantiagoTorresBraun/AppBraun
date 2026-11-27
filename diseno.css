@@ -687,6 +687,49 @@ body[data-vista="view-menu-principal"] #header-title { visibility: hidden; }
 }
 #form-pedido textarea:focus { border-color: var(--rojo); box-shadow: 0 0 0 2px rgba(183, 28, 28, 0.1); }
 
+/* SEGUIMIENTO (merma y avance, seguimiento-proceso.js). Un solo tono por
+   gráfico; el estado de la merma lleva ícono + texto, no solo color. */
+.ped-etiqueta-avance { background: rgba(183, 28, 28, 0.08); color: #8e1515; }
+.ped-etiqueta-alerta { background: #fee2e2; color: #991b1b; }
+.ped-etiqueta-final { background: #e0e7ff; color: #3730a3; }
+.cal-carpeta-etiquetas { white-space: normal; overflow: visible; display: flex; flex-wrap: wrap; gap: 4px; }
+.seg-sub { font-size: 0.78rem; color: var(--tinta-3); }
+.seg-avance { display: flex; flex-direction: column; gap: 6px; }
+.seg-avance-cab { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.85rem; color: var(--tinta-2); }
+.seg-avance-cab b { font-size: 1.6rem; font-weight: 700; color: var(--tinta); letter-spacing: -0.02em; }
+.seg-meter { height: 12px; border-radius: 999px; background: rgba(183, 28, 28, 0.12); overflow: hidden; }
+.seg-meter span { display: block; height: 100%; border-radius: 999px; background: var(--rojo); min-width: 4px; }
+.seg-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.seg-kpi { border: 1px solid var(--linea); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+.seg-kpi-label { font-size: 0.75rem; color: var(--tinta-3); }
+.seg-kpi-valor { font-size: 1.2rem; font-weight: 650; color: var(--tinta); }
+.seg-estado { font-size: 0.78rem; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.seg-estado-mal { color: #b91c1c; }
+.seg-estado-bien { color: #166534; }
+.seg-listas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.seg-lista h5, .seg-titulo-tabla, .seg-form h5 { margin: 0 0 8px; font-size: 0.85rem; font-weight: 650; color: var(--tinta); }
+.seg-fila { display: grid; grid-template-columns: 100px 1fr auto; align-items: center; gap: 10px; padding: 4px 0; font-size: 0.82rem; }
+.seg-fila-nombre { color: var(--tinta-2); }
+.seg-fila-barra { height: 8px; border-radius: 999px; background: #eef0f3; overflow: hidden; }
+.seg-fila-barra span { display: block; height: 100%; background: #6b7280; border-radius: 999px; }
+.seg-fila-valor { color: var(--tinta); font-weight: 600; white-space: nowrap; }
+.seg-fila-valor small { color: var(--tinta-3); font-weight: 400; margin-left: 4px; }
+.seg-tabla td, .seg-tabla th { font-size: 0.85rem; }
+.seg-detalle { color: var(--tinta-3); }
+.seg-obs td { font-size: 0.8rem !important; color: var(--tinta-3); padding-top: 0 !important; }
+.seg-form { border-top: 1px solid var(--linea); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.seg-form-sub { font-size: 0.78rem; font-weight: 600; color: var(--tinta-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.seg-form-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.seg-form-grilla .form-group { margin: 0; }
+.seg-form textarea {
+    width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--color-border, #e5e7eb);
+    border-radius: 4px; font: inherit; font-size: 1rem; resize: vertical;
+}
+@media (max-width: 480px) {
+    .seg-fila { grid-template-columns: 80px 1fr; }
+    .seg-fila-valor { grid-column: 1 / -1; }
+}
+
 /* -----------------------------------------------------------------------------
    ASISTENTE: el gaucho (gaucho.svg) en el botón flotante y en el chat
    ----------------------------------------------------------------------------- */
