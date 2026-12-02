@@ -64,10 +64,19 @@ Para verificar cuál está guardada: `cmdkey /list | findstr github`
 
 ```powershell
 cd "c:\Users\santiago.torres\Documents\DOCUMENTOS\AppBraun-main\AppBraun-main"
-git add -A
+git status
+git add sw.js calidad.js index.html   # los archivos que cambiaron, uno por uno
 git commit -m "descripcion del cambio"
 git push
 ```
+
+> **Nunca `git add -A` ni `git add .`**: el repo es público y en la carpeta hay archivos con
+> datos reales que no tienen que subir (PDFs con CUIT, `.pptx`, `.xlsx`, la auditoría con
+> hallazgos abiertos). El `.gitignore` tapa la mayoría, pero un archivo nuevo con otro nombre
+> se colaría. Mirar `git status` y agregar por nombre.
+>
+> **Subir `VERSION` en `sw.js`** en el mismo commit (y anotar la línea `// vNN:`). Sin eso
+> los celulares siguen mostrando la versión vieja guardada.
 
 Esperar 1–2 minutos y recargar <https://santiagotorresbraun.github.io/AppBraun/> con **Ctrl+F5**
 (sin eso el navegador muestra la versión cacheada).
