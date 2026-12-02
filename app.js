@@ -415,6 +415,8 @@ function cambiarVista(idDestino) {
     vistaDestino.classList.remove('hidden');
     // diseno.css lo usa para mostrar el logo en el encabezado solo en el menú.
     document.body.dataset.vista = idDestino;
+    // Salir de un formulario también cuenta para su borrador (borradores.js).
+    if (typeof borradorCambioDeVista === 'function') borradorCambioDeVista();
 
     const header = document.getElementById('main-header');
     const btnBack = document.getElementById('btn-back');
@@ -1555,6 +1557,9 @@ document.getElementById('form-login').addEventListener('submit', async function(
         } else {
             cambiarVista('view-menu-principal');
         }
+        // Si quedó algo a medio cargar (la sesión venció con el formulario
+        // abierto, o el teléfono cerró la app), se reabre (borradores.js).
+        if (typeof recuperarBorrador === 'function') recuperarBorrador();
         // Entró con la contraseña genérica: se le ofrece crear la propia.
         // Va con un pequeño retraso para que primero se vea el menú y el cartel
         // no aparezca sobre la pantalla de login.

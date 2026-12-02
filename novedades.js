@@ -14,6 +14,19 @@
 
 const NOVEDADES = [
     {
+        id: 39,
+        version: 'v39',
+        fecha: '2026-12-02',
+        titulo: 'Lo que estás cargando ya no se pierde si se bloquea el teléfono',
+        importante: true,
+        items: [
+            'Si el teléfono se bloquea o cambiás de app en medio de un control de Calidad (Cosecha o Flujo de Masa), al volver la app lo abre tal como lo dejaste, con las fotos.',
+            'Lo mismo en Muestreo de Campo: vuelve al muestreo abierto y al punto que estabas cargando, con su foto y su GPS.',
+            'Si la sesión venció, lo recupera después de que vuelvas a entrar.',
+            'Al guardar o cancelar, la copia se borra sola.'
+        ]
+    },
+    {
         id: 37,
         version: 'v37',
         fecha: '2026-11-27',

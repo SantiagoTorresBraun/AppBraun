@@ -33,6 +33,7 @@ let puntoFotoBase64 = "";         // foto del punto en edición (con watermark) 
 let puntoGPS = null;              // { lat, long, precision, timestamp } del punto en edición
 let puntoTipoSel = "";            // tipo de observación elegido (chip)
 let puntoSevSel = 0;              // severidad elegida (chip)
+let muestreoEncabezadoTocado = false; // el operario escribió algo en "Nuevo muestreo" (ver sección 6-B)
 
 const escProd = (typeof escapeHtml === 'function') ? escapeHtml : (s => (s === undefined || s === null) ? '' : String(s));
 
@@ -75,6 +76,8 @@ function resetFormMuestreo() {
         const opt = Array.from(respSel.options).find(o => (o.value || '').trim().toLowerCase() === (sesion.nombre || '').trim().toLowerCase());
         if (opt) respSel.value = opt.value;
     }
+    muestreoEncabezadoTocado = false;
+    avisarBorradorMuestreo();
 }
 
 // --- 2. CREAR EL MUESTREO (encabezado) ---
@@ -194,7 +197,13 @@ function editarPunto(idx) {
     document.getElementById('pc-incidencia').value = valorPlanoParaEditar(p.Incidencia_pct || 0);
     document.getElementById('pc-conteo').value = valorPlanoParaEditar(p.Conteo_Valor || 0);
     document.getElementById('pc-nota').value = p.Nota || '';
-    document.getElementById('pc-foto-preview').innerHTML = p.Foto ? `<img src="${escProd(p.Foto)}" alt="foto">` : '';
+    pintarEstadoPunto();
+    cambiarVista('view-punto-captura');
+}
+
+// Foto, chips y coordenada del punto en captura, según las variables punto*.
+function pintarEstadoPunto() {
+    document.getElementById('pc-foto-preview').innerHTML = puntoFotoBase64 ? `<img src="${escProd(puntoFotoBase64)}" alt="foto">` : '';
     renderChipsTipo();
     renderChipsSeveridad();
     const coordsEl = document.getElementById('gps-coords');
@@ -206,7 +215,6 @@ function editarPunto(idx) {
         coordsEl.textContent = 'Sin coordenada guardada';
         precEl.textContent = '—';
     }
-    cambiarVista('view-punto-captura');
 }
 
 function cancelarPunto() {
@@ -220,7 +228,7 @@ function renderChipsTipo() {
         `<button type="button" class="chip ${t === puntoTipoSel ? 'chip-sel' : ''}" onclick="seleccionarTipoObs('${t}')">${t}</button>`
     ).join('');
 }
-function seleccionarTipoObs(t) { puntoTipoSel = t; renderChipsTipo(); }
+function seleccionarTipoObs(t) { puntoTipoSel = t; renderChipsTipo(); avisarBorradorMuestreo(); }
 
 function renderChipsSeveridad() {
     const cont = document.getElementById('pc-severidad-chips');
@@ -229,7 +237,7 @@ function renderChipsSeveridad() {
         `<button type="button" class="chip-sev ${s.v === puntoSevSel ? 'chip-sev-sel' : ''}" style="--sev:${s.color}" onclick="seleccionarSeveridad(${s.v})">${s.label}</button>`
     ).join('');
 }
-function seleccionarSeveridad(v) { puntoSevSel = v; renderChipsSeveridad(); }
+function seleccionarSeveridad(v) { puntoSevSel = v; renderChipsSeveridad(); avisarBorradorMuestreo(); }
 
 // GPS: pide la posición con alta precisión y muestra la exactitud (±m).
 function capturarGPS() {
@@ -253,6 +261,7 @@ function capturarGPS() {
             const p = Math.round(puntoGPS.precision);
             precEl.textContent = `Precisión ±${p} m · ${new Date().toLocaleTimeString('es-AR')}`;
             if (box) box.classList.add(p <= 10 ? 'gps-ok' : 'gps-bad');
+            avisarBorradorMuestreo();
         },
         function (err) {
             coordsEl.textContent = 'No se pudo obtener la ubicación';
@@ -300,6 +309,7 @@ function handleFotoPunto(input) {
 
             puntoFotoBase64 = canvas.toDataURL('image/jpeg', 0.6);
             if (prev) prev.innerHTML = `<img src="${puntoFotoBase64}" alt="foto del punto">`;
+            avisarBorradorMuestreo();
         };
         img.onerror = function () { if (prev) prev.innerHTML = '<span class="foto-cargando">⚠️ No se pudo procesar la foto</span>'; };
         img.src = ev.target.result;
@@ -776,6 +786,138 @@ function cargarMuestreosDesdeGoogle() {
             if (vista && !vista.classList.contains('hidden')) renderListaMuestreos();
         })
         .catch(err => console.error('Error cargando muestreos:', err));
+}
+
+// --- 6-B. BORRADOR (borradores.js) ---
+// El muestreo y sus puntos ya se guardan en el teléfono a cada paso. Lo que se
+// perdía cuando el sistema cerraba la app era DÓNDE estaba el operario y el
+// punto a medio cargar (foto, GPS, chips y campos). Se guardan tres pantallas:
+//   'encabezado' → "Nuevo muestreo" con algo escrito
+//   'activo'     → el muestreo abierto (mapa y lista de puntos)
+//   'punto'      → un punto en captura, todavía sin guardar
+function avisarBorradorMuestreo() {
+    if (typeof borradorCambio === 'function') borradorCambio('muestreo');
+}
+
+// El muestreo abierto, por referencia a su copia local; si no tiene (uno del
+// servidor que solo se está mirando), va entero.
+function referenciaMuestreoActual() {
+    return muestreoActual.id !== undefined
+        ? { idLocal: muestreoActual.id, Id_Muestreo: muestreoActual.Id_Muestreo }
+        : { copia: muestreoActual };
+}
+
+function capturarBorradorMuestreo() {
+    const visible = id => { const v = document.getElementById(id); return !!v && !v.classList.contains('hidden'); };
+    if (muestreoActual && visible('view-punto-captura')) {
+        return {
+            datos: {
+                pantalla: 'punto',
+                muestreo: referenciaMuestreoActual(),
+                punto: {
+                    idx: puntoEnEdicionIdx,
+                    gps: puntoGPS,
+                    tipo: puntoTipoSel,
+                    sev: puntoSevSel,
+                    formulario: camposDelFormulario(document.getElementById('form-punto'))
+                }
+            },
+            adjuntos: { foto: puntoFotoBase64 || '' }
+        };
+    }
+    if (muestreoActual && visible('view-muestreo-activo')) {
+        return { datos: { pantalla: 'activo', muestreo: referenciaMuestreoActual() } };
+    }
+    if (muestreoEncabezadoTocado && visible('view-modulo-produccion') && visible('tab-content-nuevo-prod')) {
+        return { datos: { pantalla: 'encabezado', formulario: camposDelFormulario(document.getElementById('form-muestreo')) } };
+    }
+    return null;
+}
+
+async function restaurarBorradorMuestreo(datos, adjuntos) {
+    // El mismo camino que hace el operario, así la flecha de volver funciona.
+    cambiarVista('view-menu-principal');
+    cambiarVista('view-submenu-produccion');
+    abrirModuloProduccion();
+
+    if (datos.pantalla === 'encabezado') {
+        switchTabProduccion('nuevo');
+        aplicarCamposAlFormulario(document.getElementById('form-muestreo'), datos.formulario);
+        muestreoEncabezadoTocado = true;
+        return 'Muestreo de campo nuevo';
+    }
+
+    const m = await leerMuestreoDelBorrador(datos.muestreo);
+    if (!m) return false;
+    muestreoActual = m;
+    if (!Array.isArray(muestreoActual.Puntos)) muestreoActual.Puntos = [];
+    renderMuestreoActivo();
+    cambiarVista('view-muestreo-activo');
+    const nombre = `Muestreo de ${m.Establecimiento || 'campo'}${m.Lote ? ' · Lote ' + m.Lote : ''}`;
+
+    if (datos.pantalla === 'punto' && datos.punto) {
+        restaurarPuntoEnCaptura(datos.punto, (adjuntos || {}).foto);
+        return nombre + ', con el punto que estabas cargando';
+    }
+    return nombre;
+}
+
+// Como nuevoPunto/editarPunto, pero con lo que había en pantalla. La
+// coordenada guardada NO se vuelve a pedir: el operario pudo haberse movido.
+function restaurarPuntoEnCaptura(punto, foto) {
+    const pts = muestreoActual.Puntos;
+    puntoEnEdicionIdx = (punto.idx !== null && punto.idx !== undefined && pts[punto.idx]) ? punto.idx : null;
+    puntoFotoBase64 = foto || '';
+    puntoGPS = punto.gps || null;
+    puntoTipoSel = punto.tipo || '';
+    puntoSevSel = +punto.sev || 0;
+    document.getElementById('pc-titulo').textContent = puntoEnEdicionIdx === null
+        ? `Nuevo Punto #${pts.length + 1}`
+        : `Editar Punto #${pts[puntoEnEdicionIdx].Orden || puntoEnEdicionIdx + 1}`;
+    const f = document.getElementById('form-punto'); if (f) f.reset();
+    poblarSelect(document.getElementById('pc-fenologia'), 'fenologia', '');
+    poblarSelect(document.getElementById('pc-conteo-unidad'), 'conteoUnidad', '');
+    aplicarCamposAlFormulario(f, punto.formulario);
+    pintarEstadoPunto();
+    cambiarVista('view-punto-captura');
+    if (!puntoGPS) capturarGPS();
+}
+
+async function leerMuestreoDelBorrador(ref) {
+    if (!ref) return null;
+    if (ref.copia) return JSON.parse(JSON.stringify(ref.copia));
+    const base = await esperarBaseLocal(5000);
+    if (!base) return null;
+    return new Promise(resolve => {
+        try {
+            const req = base.transaction(['muestreos'], 'readonly').objectStore('muestreos').get(ref.idLocal);
+            req.onsuccess = () => resolve(req.result && req.result.Id_Muestreo === ref.Id_Muestreo ? req.result : null);
+            req.onerror = () => resolve(null);
+        } catch (e) { resolve(null); }
+    });
+}
+
+// Al arrancar, la base de app.js (`db`) se abre en paralelo: se la espera un rato.
+function esperarBaseLocal(ms) {
+    const limite = Date.now() + ms;
+    return new Promise(resolve => {
+        (function mirar() {
+            if (db) return resolve(db);
+            if (Date.now() > limite) return resolve(null);
+            setTimeout(mirar, 50);
+        })();
+    });
+}
+
+['input', 'change'].forEach(evento => {
+    document.getElementById('form-punto').addEventListener(evento, avisarBorradorMuestreo);
+    document.getElementById('form-muestreo').addEventListener(evento, () => {
+        muestreoEncabezadoTocado = true;
+        avisarBorradorMuestreo();
+    });
+});
+if (typeof registrarBorrador === 'function') {
+    registrarBorrador('muestreo', { capturar: capturarBorradorMuestreo, restaurar: restaurarBorradorMuestreo });
 }
 
 // --- 7. HISTORIAL DE MUESTREOS (local + remoto, deduplicado) ---

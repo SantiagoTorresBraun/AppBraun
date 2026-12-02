@@ -80,6 +80,9 @@ const calidadConfirmadasRecientes = new Map();
 let idCalidadEnEdicion = null;      // Id_Calidad en edición (null = registro nuevo)
 const fotosCalidad = { "imagen 1": "", "imagen 2": "", "imagen 3": "", "imagen 4": "" };
 let fotosCalidadEnProceso = 0;
+// true desde que el operario toca algo del formulario hasta que lo guarda o lo
+// vacía: es lo que decide si hay un borrador que guardar (sección 11).
+let calidadFormularioTocado = false;
 
 function nombreGranoActual() {
     return (CALIDAD_CONFIG[granoActual] || {}).nombre || "";
@@ -229,21 +232,37 @@ function resetFormularioCalidad() {
     }
 
     // Limpiar fotos
-    Object.keys(fotosCalidad).forEach(k => fotosCalidad[k] = "");
-    for (let i = 1; i <= 4; i++) {
-        const prev = document.getElementById(`cal-p${i}`);
-        if (prev) {
-            prev.innerHTML = "📸 Sin foto";
-            prev.style.backgroundImage = '';
-            prev.onclick = null;
-            const box = prev.closest('.photo-box'); if (box) box.classList.remove('has-photo');
-        }
-    }
+    for (let i = 1; i <= 4; i++) pintarFotoCalidad(i, "");
 
     idCalidadEnEdicion = null;
     document.getElementById('btn-guardar-calidad').textContent = "Guardar Control de Calidad";
     document.getElementById('btn-cancelar-edicion-calidad').classList.add('hidden');
     recalcularTotalesCalidad();
+
+    // Formulario vacío: si había un borrador, ya no hace falta.
+    calidadFormularioTocado = false;
+    if (typeof borradorCambio === 'function') borradorCambio('calidad');
+}
+
+// Muestra en el recuadro i (1 a 4) la foto `valor` (base64 o link de Drive), o
+// lo deja vacío. La usan el formulario nuevo, la edición y el borrador.
+function pintarFotoCalidad(i, valor) {
+    fotosCalidad[`imagen ${i}`] = valor || "";
+    const prev = document.getElementById(`cal-p${i}`);
+    if (!prev) return;
+    const box = prev.closest('.photo-box');
+    if (valor && esImagenRenderizable(valor)) {
+        prev.innerHTML = '';
+        prev.style.backgroundImage = `url(${valor})`;
+        prev.style.backgroundSize = 'cover';
+        prev.style.backgroundPosition = 'center center';
+        if (box) box.classList.add('has-photo');
+    } else {
+        prev.innerHTML = "📸 Sin foto";
+        prev.style.backgroundImage = '';
+        prev.onclick = null;
+        if (box) box.classList.remove('has-photo');
+    }
 }
 
 function cancelarEdicionCalidad() {
@@ -383,6 +402,7 @@ function configurarFotoCalidad(inputId, previewId, keyName) {
                     previewDiv.style.backgroundSize = 'cover';
                     previewDiv.style.backgroundPosition = 'center center';
                     const box = previewDiv.closest('.photo-box'); if (box) box.classList.add('has-photo');
+                    marcarCalidadTocada();
                 } catch (err) {
                     console.error("Error al comprimir la foto:", keyName, err);
                     previewDiv.innerHTML = "⚠️ Error, reintentá la foto";
@@ -1440,19 +1460,7 @@ function cargarCalidadParaEditar(base64Data) {
         document.getElementById('cal-observaciones').value = item["observaciones"] || "";
 
         // Fotos
-        for (let i = 1; i <= 4; i++) {
-            const key = `imagen ${i}`;
-            const valor = item[key] || "";
-            fotosCalidad[key] = valor;
-            const prev = document.getElementById(`cal-p${i}`);
-            if (prev && esImagenRenderizable(valor)) {
-                prev.innerHTML = '';
-                prev.style.backgroundImage = `url(${valor})`;
-                prev.style.backgroundSize = 'cover';
-                prev.style.backgroundPosition = 'center center';
-                const box = prev.closest('.photo-box'); if (box) box.classList.add('has-photo');
-            }
-        }
+        for (let i = 1; i <= 4; i++) pintarFotoCalidad(i, item[`imagen ${i}`]);
 
         recalcularTotalesCalidad();
 
@@ -1507,6 +1515,61 @@ function eliminarCalidad(base64Data) {
         console.error("Error al eliminar el control de calidad:", error);
         alert("No se pudo eliminar este control.");
     }
+}
+
+// --- 10-B. BORRADOR (borradores.js) ---
+// En el campo, el teléfono se bloquea a mitad del control y el sistema cierra
+// la app para liberar memoria. Mientras el formulario tiene algo cargado, se
+// guarda una copia en el teléfono; al volver a abrir, se reabre tal cual.
+function marcarCalidadTocada() {
+    calidadFormularioTocado = true;
+    if (typeof borradorCambio === 'function') borradorCambio('calidad');
+}
+
+function capturarBorradorCalidad() {
+    const vista = document.getElementById('view-modulo-calidad');
+    if (!calidadFormularioTocado || !vista || vista.classList.contains('hidden')) return null;
+    return {
+        datos: {
+            grano: granoActual,
+            tipo: tipoControlActual,
+            idEnEdicion: idCalidadEnEdicion,
+            contrato: contratoCalidadAbierto,
+            proceso: procesoCalidadAbierto,
+            formulario: camposDelFormulario(document.getElementById('form-calidad')),
+            scroll: window.scrollY
+        },
+        adjuntos: Object.assign({}, fotosCalidad)
+    };
+}
+
+function restaurarBorradorCalidad(datos, adjuntos) {
+    const cfg = CALIDAD_CONFIG[datos.grano];
+    if (!cfg || !cfg.habilitado || !TIPOS_CONTROL_CALIDAD[datos.tipo]) return false;
+
+    // El mismo camino que hace el operario (menú › Calidad › tipo › grano), así
+    // la flecha de volver funciona como siempre. Arranca del menú porque al
+    // abrir, la app ya pudo haber entrado a Calidad por la dirección (#/control-calidad).
+    cambiarVista('view-menu-principal');
+    cambiarVista('view-submenu-calidad');
+    elegirTipoControlCalidad(datos.tipo);
+    abrirModuloCalidad(datos.grano);      // arma el formulario de ese grano y tipo, vacío
+    contratoCalidadAbierto = datos.contrato === undefined ? null : datos.contrato;
+    procesoCalidadAbierto = datos.proceso === undefined ? null : datos.proceso;
+    switchTabCalidad('nuevo');
+
+    aplicarCamposAlFormulario(document.getElementById('form-calidad'), datos.formulario);
+    for (let i = 1; i <= 4; i++) pintarFotoCalidad(i, (adjuntos || {})[`imagen ${i}`]);
+    recalcularTotalesCalidad();
+    if (datos.idEnEdicion) {
+        idCalidadEnEdicion = datos.idEnEdicion;
+        document.getElementById('btn-guardar-calidad').textContent = "Guardar Cambios";
+        document.getElementById('btn-cancelar-edicion-calidad').classList.remove('hidden');
+    }
+    calidadFormularioTocado = true;
+    window.scrollTo({ top: datos.scroll || 0, behavior: 'auto' });
+
+    return `${TIPOS_CONTROL_CALIDAD[datos.tipo].nombre} de ${cfg.nombre}${datos.idEnEdicion ? ' (edición)' : ''}`;
 }
 
 // --- 11. PDF DEL CONTROL DE CALIDAD ---
@@ -2107,6 +2170,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // El Kg de cabecera participa del resumen: recalculamos al cambiarlo
     document.getElementById('cal-kg').addEventListener('input', recalcularTotalesCalidad);
+
+    // Borrador (sección 10-B): cualquier cambio del formulario se guarda en el teléfono
+    const formCalidad = document.getElementById('form-calidad');
+    formCalidad.addEventListener('input', marcarCalidadTocada);
+    formCalidad.addEventListener('change', marcarCalidadTocada);
+    if (typeof registrarBorrador === 'function') {
+        registrarBorrador('calidad', { capturar: capturarBorradorCalidad, restaurar: restaurarBorradorCalidad });
+    }
 
     // Ruteo interno: si la URL trae #/control-calidad/<grano> y hay sesión, abrimos directo
     if (haySesionActiva()) {
