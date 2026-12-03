@@ -28,6 +28,9 @@
 //  a VERSION. Eso tira la cache vieja y fuerza a bajar todo de nuevo.
 // ============================================================================
 
+// v40: Informes de Campo por carpetas Contrato → Campo → Informes, etapas
+// del agrónomo y Pablo en Responsable (produccion-informes.js, index.html,
+// style.css, app.js, novedades.js).
 // v39: borradores (borradores.js nuevo; calidad.js, produccion.js, app.js,
 // index.html, diseno.css, novedades.js): si el teléfono cierra la app con un
 // control de Calidad o un muestreo a medio cargar, al volver se reabre tal cual.
@@ -72,7 +75,7 @@
 // v10: registro de consultas al agente (agente.js + style.css cambiaron).
 // Los dos se sirven CACHE PRIMERO: sin subir este numero, el navegador sigue
 // usando los archivos viejos y el registro no se activa nunca.
-const VERSION = 'v39';
+const VERSION = 'v40';
 const CACHE = 'braun-' + VERSION;
 
 // Cuanto esperamos a la red antes de servir la copia guardada.

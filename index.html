@@ -2106,18 +2106,18 @@
     </section>
 
     <!-- ========================================================================= -->
-    <!-- --- INFORMES DE CAMPO: listado + nuevo informe --- -->
+    <!-- --- INFORMES DE CAMPO: carpetas Contrato → Campo → Informes --- -->
     <!-- Todo el comportamiento vive en produccion-informes.js -->
     <!-- ========================================================================= -->
     <section id="view-informes-campo" class="view hidden">
         <div class="modulo-carga-header">
             <div class="header-content">
                 <div class="header-title-section">
-                    <h2>Informes de Campo</h2>
-                    <p class="header-subtitle">Siembra, nacimiento y estadios — listos para WhatsApp</p>
+                    <h2 id="inf-header-titulo">Informes de Campo</h2>
+                    <p class="header-subtitle" id="inf-header-subtitulo">Contratos de producción, sus campos y las visitas</p>
                 </div>
-                <button class="btn-nuevo-registro-floating" onclick="switchTabInformes('nuevo')">
-                    <i class="fas fa-plus"></i> Nuevo Informe
+                <button class="btn-nuevo-registro-floating" onclick="accionNuevoInformes()">
+                    <i class="fas fa-plus"></i> <span id="btn-inf-nuevo-texto">Nuevo contrato</span>
                 </button>
             </div>
         </div>
@@ -2134,72 +2134,18 @@
                 <div class="inf-storage-barra"><div id="inf-storage-relleno"></div></div>
             </div>
 
-            <!-- TAB: LISTADO -->
-            <div id="tab-content-lista-inf" class="tab-content">
-                <div class="filters-section">
-                    <h3 class="filters-title"><i class="fas fa-filter"></i> Filtros</h3>
-                    <div class="filters-grid">
-                        <div class="filter-group">
-                            <label for="filter-inf-contrato">Contrato</label>
-                            <select id="filter-inf-contrato" onchange="renderListaInformes()"></select>
-                        </div>
-                        <div class="filter-group">
-                            <label for="filter-inf-tipo">Tipo</label>
-                            <select id="filter-inf-tipo" onchange="renderListaInformes()"></select>
-                        </div>
-                        <div class="filter-group">
-                            <label for="filter-inf-desde">Desde</label>
-                            <input type="date" id="filter-inf-desde" onchange="renderListaInformes()">
-                        </div>
-                        <div class="filter-group">
-                            <label for="filter-inf-hasta">Hasta</label>
-                            <input type="date" id="filter-inf-hasta" onchange="renderListaInformes()">
-                        </div>
-                    </div>
-                </div>
-                <div id="lista-informes" class="informes-lista">
-                    <p class="lista-vacia">Todavía no hay informes cargados.</p>
-                </div>
+            <!-- Carpeta abierta: volver un nivel + dónde estoy -->
+            <div id="inf-carpeta-abierta" class="cal-carpeta-abierta inf-carpeta-barra hidden">
+                <button type="button" class="cal-carpeta-volver" onclick="subirNivelInformes()"><i class="fas fa-arrow-left"></i> <span id="inf-carpeta-volver-texto">Contratos</span></button>
+                <span class="cal-carpeta-titulo"><i class="fas fa-folder-open"></i> <span id="inf-carpeta-nombre"></span></span>
             </div>
-
-            <!-- TAB: NUEVO INFORME (los 3 toques del arranque) -->
-            <div id="tab-content-nuevo-inf" class="tab-content hidden nuevo-registro-section">
-                <div class="form-header-nuevo">
-                    <h3>Nuevo Informe</h3>
-                    <p class="form-subtitle">Tres datos y ya estás adentro. El resto se carga en el campo.</p>
-                </div>
-                <form id="form-informe">
-                    <div class="form-group">
-                        <label for="inf-contrato">Contrato / Campaña</label>
-                        <div class="enum-row">
-                            <select id="inf-contrato" required></select>
-                            <button type="button" class="btn-enum-gestionar" onclick="abrirGestorContratos()" title="Gestionar contratos y lotes"><i class="fas fa-cog"></i></button>
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label>Tipo de informe</label>
-                        <div id="inf-chips-tipo" class="chips-tipo"></div>
-                    </div>
-
-                    <div class="form-group-row">
-                        <div class="form-group"><label for="inf-fecha">Fecha</label><input type="date" id="inf-fecha" required></div>
-                        <div class="form-group">
-                            <label for="inf-responsable">Responsable</label>
-                            <select id="inf-responsable" class="enum-select" data-enum="personal" required></select>
-                        </div>
-                    </div>
-
-                    <div class="form-group-row">
-                        <div class="form-group"><label for="inf-matricula">Matrícula profesional</label><input type="text" id="inf-matricula" placeholder="Opcional"></div>
-                        <div class="form-group"><label for="inf-variedad">Variedad</label><input type="text" id="inf-variedad" placeholder="Ej. Norteño"></div>
-                    </div>
-
-                    <button type="submit" class="btn-primary" style="margin-top:16px;">
-                        <i class="fas fa-clipboard-check"></i> Empezar informe
-                    </button>
-                </form>
-            </div>
+            <!-- Datos del contrato o del campo abierto -->
+            <div id="inf-ficha"></div>
+            <!-- Carpetas: contratos, o los campos de un contrato -->
+            <div id="inf-carpetas" class="cal-carpetas"></div>
+            <!-- Adentro de un campo: en qué etapa va y sus informes -->
+            <div id="inf-etapas"></div>
+            <div id="lista-informes" class="informes-lista"></div>
         </div>
     </section>
 
@@ -2221,12 +2167,12 @@
 
         <div class="container modulo-carga-container" style="padding-top:16px;">
 
-            <!-- Mediciones por lote: el bloque repetible. Los campos que se ven
-                 dependen del TIPO de informe (ver CAMPOS_POR_TIPO). -->
+            <!-- Mediciones: una tarjeta por lote, o una sola si el informe es de
+                 todo el campo. Los campos dependen de la ETAPA (TIPOS_INFORME). -->
             <div class="inf-bloque">
                 <div class="inf-bloque-header">
-                    <h3><i class="fas fa-seedling"></i> Lotes <span id="ia-contador-lotes" class="inf-contador">0</span></h3>
-                    <button type="button" class="btn-inf-agregar" onclick="agregarLoteInforme()"><i class="fas fa-plus"></i> Lote</button>
+                    <h3><i class="fas fa-seedling"></i> <span id="ia-lotes-titulo">Mediciones</span> <span id="ia-contador-lotes" class="inf-contador">0</span></h3>
+                    <button type="button" id="ia-btn-lote" class="btn-inf-agregar" onclick="agregarLoteInforme()"><i class="fas fa-plus"></i> Lote</button>
                 </div>
                 <div id="ia-lotes" class="inf-lotes"></div>
             </div>
@@ -2276,26 +2222,101 @@
         </div>
     </div>
 
-    <!-- MODAL: gestor de contratos, campos y lotes -->
-    <div id="modal-gestor-contratos" class="gestor-modal">
-        <div class="gestor-backdrop" onclick="cerrarGestorContratos()"></div>
+    <!-- MODAL: contrato de producción (nuevo o editar) -->
+    <div id="modal-contrato-prod" class="gestor-modal">
+        <div class="gestor-backdrop" onclick="cerrarModalContrato()"></div>
         <div class="gestor-content">
             <div class="gestor-header">
-                <h3><i class="fas fa-file-contract"></i> Contratos y lotes</h3>
-                <button type="button" class="gestor-close" onclick="cerrarGestorContratos()" title="Cerrar">&times;</button>
+                <h3><i class="fas fa-file-contract"></i> <span id="mc-titulo">Nuevo contrato de producción</span></h3>
+                <button type="button" class="gestor-close" onclick="cerrarModalContrato()" title="Cerrar">&times;</button>
             </div>
-            <div class="gestor-body">
-                <ul id="gestor-lista-contratos" class="gestor-lista"></ul>
-                <div class="inf-contrato-form">
-                    <input type="text" id="gc-codigo" placeholder="Código (ej. CN26-044)" maxlength="40">
-                    <input type="text" id="gc-descripcion" placeholder="Descripción (ej. Siembra asociada ACIAGRO-ARGAN-BRC)" maxlength="120">
-                    <div class="form-group-row">
-                        <input type="text" id="gc-campania" placeholder="Campaña (2026/27)" maxlength="20">
-                        <input type="text" id="gc-cultivo" placeholder="Cultivo (Garbanzo)" maxlength="40">
+            <div class="gestor-body inf-form-modal">
+                <div class="form-group">
+                    <label for="mc-codigo">Código del contrato *</label>
+                    <input type="text" id="mc-codigo" maxlength="40" placeholder="Ej. CP26-001">
+                </div>
+                <div class="form-group-row">
+                    <div class="form-group"><label for="mc-campania">Campaña</label><input type="text" id="mc-campania" maxlength="20" placeholder="2026/27"></div>
+                    <div class="form-group"><label for="mc-cultivo">Cultivo</label><input type="text" id="mc-cultivo" maxlength="40" list="mc-cultivos" placeholder="Garbanzo"><datalist id="mc-cultivos"></datalist></div>
+                </div>
+                <div class="form-group"><label for="mc-variedad">Variedad</label><input type="text" id="mc-variedad" maxlength="40" placeholder="Ej. Norteño"></div>
+                <div class="form-group">
+                    <label for="mc-socio-nuevo">Socios</label>
+                    <div id="mc-socios" class="inf-socios" data-lista="[]"></div>
+                    <div class="enum-row">
+                        <input type="text" id="mc-socio-nuevo" maxlength="80" placeholder="Nombre del socio"
+                               onkeydown="if (event.key === 'Enter') { event.preventDefault(); agregarSocioModal(); }">
+                        <button type="button" class="btn-inf-agregar" onclick="agregarSocioModal()"><i class="fas fa-plus"></i> Agregar</button>
                     </div>
-                    <input type="text" id="gc-lotes" placeholder="Lotes: Don Manuel/9F, Don Manuel/M8, Ronchi/L1">
-                    <p class="inf-mensaje-ayuda">Un lote por coma, con el formato <b>Campo/Lote</b>.</p>
-                    <button type="button" class="gestor-btn-add" onclick="guardarContratoProd()"><i class="fas fa-plus"></i> Guardar contrato</button>
+                </div>
+                <div class="form-group"><label for="mc-observaciones">Observaciones</label><textarea id="mc-observaciones" class="inf-textarea" rows="2"></textarea></div>
+                <div class="inf-modal-acciones">
+                    <button type="button" id="mc-eliminar" class="btn-cancel-punto hidden" onclick="eliminarContratoModal()"><i class="fas fa-trash"></i> Eliminar</button>
+                    <button type="button" class="btn-primary" onclick="guardarContratoModal()"><i class="fas fa-check"></i> Guardar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: campo / establecimiento con sus lotes -->
+    <div id="modal-campo-prod" class="gestor-modal">
+        <div class="gestor-backdrop" onclick="cerrarModalCampo()"></div>
+        <div class="gestor-content">
+            <div class="gestor-header">
+                <h3><i class="fas fa-tractor"></i> <span id="mca-titulo">Nuevo campo</span></h3>
+                <button type="button" class="gestor-close" onclick="cerrarModalCampo()" title="Cerrar">&times;</button>
+            </div>
+            <div class="gestor-body inf-form-modal">
+                <p class="inf-ayuda">Contrato <b id="mca-contrato"></b></p>
+                <div class="form-group">
+                    <label for="mca-establecimiento">Campo / Establecimiento *</label>
+                    <input type="text" id="mca-establecimiento" maxlength="60" placeholder="Ej. Don Manuel">
+                </div>
+                <div class="form-group">
+                    <label for="mca-socio">Socio</label>
+                    <input type="text" id="mca-socio" maxlength="80" list="mca-socios" placeholder="Elegí o escribí el socio">
+                    <datalist id="mca-socios"></datalist>
+                </div>
+                <div class="form-group">
+                    <label>Lotes</label>
+                    <div id="mca-lotes-cab" class="inf-lote-fila inf-lote-fila-cab hidden"><span>Lote</span><span>Sup. (ha)</span><span>Entre líneas (cm)</span><span></span></div>
+                    <div id="mca-lotes"></div>
+                    <button type="button" class="btn-inf-agregar" onclick="agregarLoteModalCampo()"><i class="fas fa-plus"></i> Lote</button>
+                </div>
+                <div class="inf-modal-acciones">
+                    <button type="button" id="mca-eliminar" class="btn-cancel-punto hidden" onclick="eliminarCampoModal()"><i class="fas fa-trash"></i> Eliminar</button>
+                    <button type="button" class="btn-primary" onclick="guardarCampoModal()"><i class="fas fa-check"></i> Guardar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: nuevo informe (desde adentro de un campo) -->
+    <div id="modal-nuevo-informe" class="gestor-modal">
+        <div class="gestor-backdrop" onclick="cerrarModalNuevoInforme()"></div>
+        <div class="gestor-content">
+            <div class="gestor-header">
+                <h3><i class="fas fa-clipboard-list"></i> Nuevo informe</h3>
+                <button type="button" class="gestor-close" onclick="cerrarModalNuevoInforme()" title="Cerrar">&times;</button>
+            </div>
+            <div class="gestor-body inf-form-modal">
+                <p class="inf-ayuda" id="ni-contexto"></p>
+                <div class="form-group">
+                    <label>Etapa</label>
+                    <div id="ni-etapas" class="chips-tipo"></div>
+                </div>
+                <div class="form-group">
+                    <label>¿De qué es el informe?</label>
+                    <div id="ni-alcance" class="chips-tipo"></div>
+                    <div id="ni-lotes"></div>
+                </div>
+                <div class="form-group-row">
+                    <div class="form-group"><label for="ni-fecha">Fecha</label><input type="date" id="ni-fecha"></div>
+                    <div class="form-group"><label for="ni-responsable">Responsable</label><select id="ni-responsable"></select></div>
+                </div>
+                <div class="form-group"><label for="ni-matricula">Matrícula profesional</label><input type="text" id="ni-matricula" placeholder="Opcional"></div>
+                <div class="inf-modal-acciones">
+                    <button type="button" class="btn-primary" onclick="empezarInforme()"><i class="fas fa-clipboard-check"></i> Empezar informe</button>
                 </div>
             </div>
         </div>

@@ -237,6 +237,21 @@ corresponda y listo.
 `Cultivo` · `Estado_Fenologico` · `Tipo_Observacion` · `Objetivo` · `Severidad` ·
 `Incidencia_pct` · `Conteo_Valor` · `Conteo_Unidad` · `Nota` · `Foto`
 
+### Informes de Campo (09_informes_campo.gs, 02/12/2026)
+Carpetas de la app: Contrato de producción → Campo → Informes. Se escriben por
+nombre de columna y como texto; las columnas nuevas se agregan solas al final.
+
+- `Contratos_Produccion`: `Id_Contrato` · `Codigo` · `Campania` · `Cultivo` · `Variedad` ·
+  `Socios` (varios, separados por `; `) · `Observaciones` · `usuario_registro` · `Fecha_Registro` · `Fecha_Modificacion`
+- `Campos_Produccion` — **N:1 con el contrato** por `Id_Contrato`: `Id_Campo` · `Id_Contrato` ·
+  `Codigo_Contrato` · `Establecimiento` · `Socio` · `Lotes` (JSON: lote, ha, cm entre líneas) · `usuario_registro` · fechas
+- `Informes_Campo` — **N:1 con el campo** por `Id_Campo`: las 15 columnas de la v1 (`Id_Informe`, `Fecha`,
+  `Tipo` = etapa, `Codigo`, `Responsable`, `Matricula`, `Textos_Plano`, `Mensaje`…) + `Id_Campo` ·
+  `Establecimiento` · `Socio` · `Alcance` (`general` / `lotes`) · `Lotes_JSON` · `Fecha_Registro`
+- `Informes_Campo_Lotes` — **1:N con el informe** por `Id_Informe`, una fila por lote medido (para
+  consultar y graficar): `Lote` · `sem_m` · `prof_cm` · `humedad` · `estadio` · `conteos` ·
+  `metros_conteo` · `dist_cm` · `plantas_m` · `plantas_ha` · `vainas_planta` · `rinde_est` · …
+
 ### `Tickets`
 `id_ticket` · `fecha_creacion` · `fecha_cierre` · `nombre_solicitante` · `correo_solicitante` ·
 `responsable_asignado` · `correo_responsable` · `prioridad` · `detalle_solicitud` ·

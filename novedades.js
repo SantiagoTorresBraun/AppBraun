@@ -14,6 +14,20 @@
 
 const NOVEDADES = [
     {
+        id: 40,
+        version: 'v40',
+        fecha: '2026-12-02',
+        titulo: 'Informes de Campo ordenados por contrato y campo',
+        importante: true,
+        items: [
+            'Producción › Informes de Campo ahora se recorre por carpetas: Contrato de producción → Campo → Informes. El contrato y los campos los creás vos, también sin señal.',
+            'Cada campo tiene sus lotes (con hectáreas y distancia entre líneas) y muestra en qué etapa va.',
+            'Los informes siguen las etapas de Pablo: Siembra, Emergencia, Etapas posteriores y Secado (siguen Gira previa y Envío de semilla). Cada uno puede ser de todo el campo o por lote.',
+            'En Emergencia cargás los conteos de plantas y la app calcula las plantas por hectárea.',
+            'Socio y establecimiento salen solos del campo, y en Responsable ya aparecen todos los usuarios (Pablo incluido).'
+        ]
+    },
+    {
         id: 39,
         version: 'v39',
         fecha: '2026-12-02',

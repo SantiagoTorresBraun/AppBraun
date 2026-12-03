@@ -14,9 +14,9 @@
 //  - Para volver a empezar de cero: http://localhost:8080/?reiniciar
 //  - Arriba se ve una franja amarilla "MODO PRUEBA": si no está, NO es esto.
 //
-//  Lo que no se simula: Calidad, Producción, Ticketera, correo y agente
+//  Lo que no se simula: Calidad, Muestreo, Ticketera, correo y agente
 //  devuelven listas vacías u "ok". Sirve para Orden de Carga, Transporte y
-//  Pedido de Proceso (Calidad › Flujo de Masa).
+//  Pedido de Proceso (Calidad › Flujo de Masa) e Informes de Campo.
 //  NO es parte de la app: no va en el service worker ni lo carga index.html.
 // ============================================================================
 import http from 'node:http';
@@ -81,7 +81,28 @@ const BACKEND_SIMULADO = String.raw`
         Id_OC: 'OC-PRUEBA-2056', Nro_OC: 2056, Id_Camion_OC: 'CAM-PRUEBA-1', Nro_Camion_OC: 1,
         Productos: [{ producto: 'Poroto Mung', calibre: '3.5mm', tipo: 'PT', lote: '4380', posicion: 'LT-556 A', envase: 'Bolsas', cantidad: 737, kg_envase: 25, total_kg: 18425 }],
         Contratos: [{ contrato_com: 'CN26-081 B', destino: 'CAP. CORTES', kg_cp: 26700, kg_descarga: 0, diferencia_carga: '0' }]
-      }]
+      }],
+      // Informes de Campo: un contrato con dos campos y dos visitas a Don Manuel
+      contratosProd: [{ Id_Contrato: 'CP-PRUEBA-1', Codigo: 'CP26-001', Campania: '2026/27', Cultivo: 'Garbanzo',
+        Variedad: 'Norteño', Socios: ['Juan Pérez', 'Agro Las Lomas SA'], Observaciones: '' }],
+      camposProd: [
+        { Id_Campo: 'CA-PRUEBA-1', Id_Contrato: 'CP-PRUEBA-1', Codigo_Contrato: 'CP26-001', Establecimiento: 'Don Manuel',
+          Socio: 'Juan Pérez', Lotes: [{ Lote: '9F', Sup_ha: 45, Dist_cm: 52 }, { Lote: 'M8', Sup_ha: 30, Dist_cm: 52 }, { Lote: 'M9', Sup_ha: 28, Dist_cm: 52 }] },
+        { Id_Campo: 'CA-PRUEBA-2', Id_Contrato: 'CP-PRUEBA-1', Codigo_Contrato: 'CP26-001', Establecimiento: 'Ronchi',
+          Socio: 'Agro Las Lomas SA', Lotes: [{ Lote: 'L1', Dist_cm: 35 }, { Lote: 'L2', Dist_cm: 35 }] }
+      ],
+      informes: [
+        { Id_Informe: 'IC-PRUEBA-1', Id_Contrato: 'CP-PRUEBA-1', Codigo: 'CP26-001', Cultivo: 'Garbanzo', Variedad: 'Norteño',
+          Id_Campo: 'CA-PRUEBA-1', Establecimiento: 'Don Manuel', Socio: 'Juan Pérez', Fecha: '2026-11-10', Tipo: 'siembra',
+          Alcance: 'general', Responsable: 'Pablo Suárez', Lotes: [{ Lote: 'Todo el campo', humedad: 'Buena', prof_cm: 5, sem_m: 14.3 }],
+          Textos: { inoculado: { valor: 'Muy buena', chips: ['Inoculado en planta'], texto: '' } }, Estado: 'Borrador' },
+        { Id_Informe: 'IC-PRUEBA-2', Id_Contrato: 'CP-PRUEBA-1', Codigo: 'CP26-001', Cultivo: 'Garbanzo', Variedad: 'Norteño',
+          Id_Campo: 'CA-PRUEBA-1', Establecimiento: 'Don Manuel', Socio: 'Juan Pérez', Fecha: '2026-11-28', Tipo: 'emergencia',
+          Alcance: 'lotes', Responsable: 'Pablo Suárez',
+          Lotes: [{ Lote: '9F', estadio: 'VC', conteos: [12, 14, 13], metros_conteo: 1, dist_cm: 52, plantas_m: 13, plantas_ha: 250000 },
+                  { Lote: 'M8', estadio: 'V1', conteos: [11, 12], metros_conteo: 1, dist_cm: 52, plantas_m: 11.5, plantas_ha: 221154 }],
+          Textos: { plagas: { chips: ['Sin plagas de importancia económica'], texto: '' } }, Estado: 'Borrador' }
+      ]
     };
   }
   function leer() { try { return JSON.parse(localStorage.getItem(CLAVE)) || inicial(); } catch (e) { return inicial(); } }
@@ -131,6 +152,18 @@ const BACKEND_SIMULADO = String.raw`
         var nuevo = sinAdjuntos(d);
         if (previo) { nuevo.Correo = previo.Correo || ''; nuevo.Estado_Correo = previo.Estado_Correo || ''; }
         e.pedidos = e.pedidos.filter(function (p) { return p.Id_Pedido !== d.Id_Pedido; }).concat([nuevo]);
+      } else if (accion === 'guardar_contrato_produccion' || accion === 'guardar_campo_produccion' ||
+                 accion === 'guardar_informe' || accion === 'actualizar_informe') {
+        // Informes de Campo: crear o pisar por Id, como 09_informes_campo.gs
+        var conf = accion === 'guardar_contrato_produccion' ? ['contratosProd', 'Id_Contrato']
+          : accion === 'guardar_campo_produccion' ? ['camposProd', 'Id_Campo'] : ['informes', 'Id_Informe'];
+        var reg = sinAdjuntos(d);
+        if (conf[0] === 'informes') { delete reg.Textos_Plano; delete reg._synced; }
+        e[conf[0]] = (e[conf[0]] || []).filter(function (x) { return x[conf[1]] !== d[conf[1]]; }).concat([reg]);
+      } else if (accion === 'eliminar_contrato_produccion' || accion === 'eliminar_campo_produccion' || accion === 'eliminar_informe') {
+        var confB = accion === 'eliminar_contrato_produccion' ? ['contratosProd', 'Id_Contrato']
+          : accion === 'eliminar_campo_produccion' ? ['camposProd', 'Id_Campo'] : ['informes', 'Id_Informe'];
+        e[confB[0]] = (e[confB[0]] || []).filter(function (x) { return x[confB[1]] !== d[confB[1]]; });
       } else if (accion === 'eliminar_pedido_proceso') {
         e.pedidos = (e.pedidos || []).filter(function (p) { return p.Id_Pedido !== d.Id_Pedido; });
       } else if (accion === 'guardar_carga_parcial' || accion === 'actualizar_carga_parcial') {
@@ -164,6 +197,8 @@ const BACKEND_SIMULADO = String.raw`
     if (u.indexOf('action=read_oc') !== -1) return responder(e.ordenes);
     if (u.indexOf('action=read_pedidos_proceso') !== -1) return responder(e.pedidos || []);
     if (u.indexOf('action=read_seguimiento_proceso') !== -1) return responder(e.seguimiento || []);
+    if (u.indexOf('action=read_estructura_produccion') !== -1) return responder({ contratos: e.contratosProd || [], campos: e.camposProd || [] });
+    if (u.indexOf('action=read_informes') !== -1) return responder(e.informes || []);
     if (/action=read(&|$)/.test(u)) return responder(e.cargas);
     return responder([]);
   };

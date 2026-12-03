@@ -349,12 +349,12 @@ function probarSyncMuestreo(respuesta, editarMientrasViaja) {
     const iniCampos = infJs2.indexOf('const CAMPOS_LOTE = {');
     const camposSrc = infJs2.slice(iniCampos, infJs2.indexOf('\n};', iniCampos) + 3).replace('const CAMPOS_LOTE', 'var CAMPOS_LOTE');
     let guardados = 0;
-    const ctxI = vm.createContext({ String, parseFloat, isNaN, informeActual: { Lotes: [{ Lote: 'L1' }] }, guardarInformeLocal: () => { guardados++; } });
+    const ctxI = vm.createContext({ String, parseFloat, isNaN, ESTADIOS: [], informeActual: { Lotes: [{ Lote: 'L1' }] }, guardarInformeLocal: () => { guardados++; } });
     vm.runInContext(camposSrc + '\n' + extraerFuncion(appJs, 'parseNumeroAR') + '\n' + extraerFuncion(appJs, 'parseNumeroUsuario') + '\n' + extraerFuncion(infJs2, 'setCampoLote'), ctxI);
-    vm.runInContext("setCampoLote(0, 'sem_m', '14.3'); setCampoLote(0, 'humedad', 'Buena'); setCampoLote(0, 'dano_pct', '0')", ctxI);
+    vm.runInContext("setCampoLote(0, 'sem_m', '14.3'); setCampoLote(0, 'humedad', 'Buena'); setCampoLote(0, 'prof_cm', '0')", ctxI);
     const lote = vm.runInContext('informeActual.Lotes[0]', ctxI);
     ok(lote.sem_m === 14.3, 'un campo numérico del informe se guarda como número 14,3');
-    ok(lote.humedad === 'Buena' && lote.dano_pct === 0, 'los de opción quedan como texto y el 0 queda como 0');
+    ok(lote.humedad === 'Buena' && lote.prof_cm === 0, 'los de opción quedan como texto y el 0 queda como 0');
     ok(/numAR\(parseNumeroUsuario\(l\[/.test(infJs2) && !/parseNumeroAR\(l\[/.test(infJs2),
       'el mensaje y la etiqueta leen con parseNumeroUsuario (los informes viejos con "14.3" también se ven bien)');
   }
@@ -379,9 +379,7 @@ function probarSyncMuestreo(respuesta, editarMientrasViaja) {
   guardarMuestreo({ Id_Muestreo: 'M-0', Puntos: [{ Id_Punto: 'P-0', Incidencia_pct: 0, Conteo_Valor: 0, Severidad: 0 }] });
   const punto0 = HOJAS[NOMBRE_HOJA_MUESTREO_PUNTOS].filas[1];
   ok(punto0[12] === 0 && punto0[13] === 0 && punto0[11] === 0, 'incidencia, conteo y severidad en 0 se guardan como 0');
-  guardarInformeCampo({ Id_Informe: 'I-0', Lotes: [{ Lote: 'L1', dano_pct: 0, plantas_m: 12.5 }] });
-  const lote0 = HOJAS[NOMBRE_HOJA_INFORMES_LOTES].filas[1];
-  ok(lote0[7] === 0 && lote0[5] === 12.5 && lote0[4] === '', '"% de daño = 0" se guarda como 0; lo que no vino queda vacío');
+  // Informes de Campo: el mismo control está en test_informes_campo.js (09_informes_campo.gs).
   {
     const infJs3 = fs.readFileSync(path.join(RAIZ, 'produccion-informes.js'), 'utf8');
     const iniEsc = infJs3.indexOf('const escInf =');

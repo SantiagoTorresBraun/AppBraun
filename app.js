@@ -497,6 +497,8 @@ function cambiarVista(idDestino) {
 }
 
 document.getElementById('btn-back').addEventListener('click', () => {
+    // Informes de Campo: adentro de una carpeta, atrás sube de carpeta.
+    if (typeof atrasEnInformesCampo === 'function' && atrasEnInformesCampo()) return;
     if (vistaHistorialNavegacion.length > 1) {
         vistaHistorialNavegacion.pop();
         const pantallaAnterior = vistaHistorialNavegacion[vistaHistorialNavegacion.length - 1];

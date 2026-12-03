@@ -7,10 +7,19 @@
 // además quedan GUARDADOS Y ESTRUCTURADOS — que es lo que WhatsApp nunca va a
 // poder dar: la evolución de un lote a lo largo de la campaña.
 //
+// Se recorre como carpetas, igual que Flujo de Masa en Calidad:
+//
+//   Contrato de producción  →  Campo (Establecimiento, con sus lotes)  →  Informes
+//
+// Contratos y campos los crea el operario desde el celular. Cada informe es de
+// una ETAPA (las de Pablo: Siembra, Emergencia, Etapas posteriores y Secado,
+// más Gira previa y Envío de semilla) y puede ser de todo el campo o por lote.
+//
 // El otro submódulo (produccion.js, "Muestreo de Campo") NO se toca: es otro
 // modelo de trabajo, el de monitoreo punto por punto con GPS.
 //
-// Diseño completo y análisis de límites: DOCUMENTACION_PRODUCCION_V2.md
+// Diseño: DISEÑO_INFORMES_CAMPO.md (carpetas y etapas) y
+// DOCUMENTACION_PRODUCCION_V2.md (media, offline y límites).
 //
 // DOS DECISIONES QUE NO SON DETALLE:
 //
@@ -25,114 +34,133 @@
 //      junto, una foto que falla haría fallar el informe entero — que es
 //      exactamente lo que le pasa hoy al submódulo de Muestreo.
 //
-// Reutiliza de app.js: db, WEB_APP_URL, enviarAlBackend, cambiarVista,
-// poblarSelect, ENUMS, parseNumeroAR, escapeHtml, obtenerSesion,
-// usuarioRegistroActual.
+// Reutiliza de app.js: db, WEB_APP_URL, enviarAlBackend, urlBackend,
+// cambiarVista, ENUMS, parseNumeroUsuario, escapeHtml, hoyLocalISO,
+// obtenerSesion, usuarioRegistroActual. De auth.js: obtenerUsuariosApp.
 // =========================================================================
 
 // ---------------------------------------------------------------------------
 // 1. CATÁLOGOS
 // ---------------------------------------------------------------------------
 
-// Los seis tipos que se mandan hoy por WhatsApp. Cada uno pide campos
-// DISTINTOS: ese es todo el secreto de que el formulario sea simple. No es un
-// formulario más chico, es un formulario distinto por tipo.
+// Estados fenológicos de las legumbres (garbanzo, poroto mung).
+const ESTADIOS = ['VE', 'VC', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6', 'V7', 'V8', 'V9', 'V10', 'V11', 'V12', 'Vn',
+                  'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8'];
+
+// Las etapas en las que se va a campo. Siembra, Emergencia, Etapas posteriores
+// y Secado son las del Word de Pablo ("App monitoreo.docx"); Gira previa y
+// Envío de semilla quedaron de la v1. Cada una pide campos DISTINTOS: ese es
+// todo el secreto de que el formulario sea simple.
+//   camposLote → se miden una vez por lote (o una sola vez si es de todo el campo)
+//   bloques    → se cuentan una vez para todo el informe
 const TIPOS_INFORME = [
     {
-        id: 'gira', label: 'Gira previa', emoji: '🔎',
+        id: 'gira', label: 'Gira previa', emoji: '🔎', extra: true,
         titulo: 'Gira de recorrida — lotes a sembrar',
         camposLote: ['humedad', 'nota'],
         bloques: ['condicion', 'malezas', 'observaciones', 'acciones']
     },
     {
-        id: 'semilla', label: 'Envío de semilla', emoji: '🚛',
+        id: 'semilla', label: 'Envío de semilla', emoji: '🚛', extra: true,
         titulo: 'Envío de semilla',
         camposLote: ['kg', 'nota'],
         bloques: ['semilla', 'observaciones', 'acciones']
     },
     {
         id: 'siembra', label: 'Siembra', emoji: '🌱',
-        titulo: 'Siembra',
-        camposLote: ['sem_m', 'distribucion', 'prof_cm'],
-        bloques: ['condicion', 'sembradoras', 'malezas', 'observaciones', 'acciones']
+        titulo: '1ª etapa — Siembra',
+        camposLote: ['humedad', 'prof_cm', 'sem_m'],
+        bloques: ['inoculado', 'plagas', 'malezas', 'acciones']
     },
     {
-        id: 'nacimiento', label: 'Post-siembra / Nacimiento', emoji: '📏',
-        titulo: 'Conteo de plantas y nacimiento',
-        camposLote: ['plantas_m', 'estadio', 'dano_pct'],
-        bloques: ['desarrollo', 'plagas', 'malezas', 'observaciones', 'acciones']
+        id: 'emergencia', label: 'Emergencia', emoji: '📏',
+        titulo: '2ª etapa — Emergencia',
+        camposLote: ['estadio', 'poblacion'],
+        bloques: ['plagas', 'enfermedades', 'malezas', 'acciones']
     },
     {
-        id: 'vegetativo', label: 'Estadio vegetativo', emoji: '🌿',
-        titulo: 'Recorrida — estadio vegetativo',
-        camposLote: ['estadio', 'nota'],
-        bloques: ['desarrollo', 'plagas', 'malezas', 'observaciones', 'acciones']
+        id: 'posteriores', label: 'Etapas posteriores', emoji: '🌾',
+        titulo: 'Seguimiento — etapas posteriores',
+        camposLote: ['estadio', 'rinde_est'],
+        bloques: ['plagas', 'enfermedades', 'malezas', 'otras_obs', 'acciones']
     },
     {
-        id: 'reproductivo', label: 'Estadio reproductivo', emoji: '🌻',
-        titulo: 'Recorrida — estadio reproductivo',
-        camposLote: ['estadio', 'nota'],
-        bloques: ['desarrollo', 'plagas', 'malezas', 'observaciones', 'acciones']
+        id: 'secado', label: 'Secado', emoji: '☀️',
+        titulo: 'Etapa de secado',
+        camposLote: ['estadio', 'vainas_planta', 'rinde_est'],
+        bloques: ['plagas', 'enfermedades', 'malezas', 'otras_obs', 'acciones_secado']
     }
 ];
 
 // Los campos que puede tener la medición de un lote. `unidad` va en el mensaje.
+// "poblacion" es especial: se cargan conteos y la app calcula plantas/ha.
 const CAMPOS_LOTE = {
-    sem_m:        { label: 'Semillas por metro', tipo: 'num', unidad: '', etiquetaMsg: 'Semillas por metro' },
-    plantas_m:    { label: 'Plantas por metro',  tipo: 'num', unidad: '', etiquetaMsg: 'Plantas por metro' },
-    prof_cm:      { label: 'Profundidad',        tipo: 'num', unidad: 'cm', etiquetaMsg: 'Profundidad de siembra' },
-    dano_pct:     { label: '% de daño',          tipo: 'num', unidad: '%', etiquetaMsg: 'Daño' },
-    kg:           { label: 'Kg enviados',        tipo: 'num', unidad: 'kg', etiquetaMsg: 'Kg' },
-    distribucion: { label: 'Distribución',       tipo: 'select', etiquetaMsg: 'Distribución',
-                    opciones: ['Muy buena', 'Buena', 'Regular', 'Despareja'] },
-    humedad:      { label: 'Humedad',            tipo: 'select', etiquetaMsg: 'Humedad',
-                    opciones: ['Muy buena', 'Buena', 'Justa', 'Escasa'] },
-    estadio:      { label: 'Estadío fenológico', tipo: 'texto', etiquetaMsg: 'Estadío',
-                    placeholder: 'Ej. V6-V7, R1' },
-    nota:         { label: 'Nota',               tipo: 'texto', etiquetaMsg: '', placeholder: 'Opcional' }
+    humedad:       { label: 'Humedad de la cama de siembra', tipo: 'select',
+                     opciones: ['Muy buena', 'Buena', 'Justa', 'Escasa', 'Excesiva'] },
+    prof_cm:       { label: 'Profundidad de siembra', tipo: 'num', unidad: 'cm' },
+    sem_m:         { label: 'Densidad de siembra', tipo: 'num', unidad: 'sem/m' },
+    estadio:       { label: 'Estado fenológico', tipo: 'select', opciones: ESTADIOS },
+    poblacion:     { label: 'Población lograda', tipo: 'poblacion' },
+    vainas_planta: { label: 'Vainas por planta', tipo: 'num', unidad: '' },
+    rinde_est:     { label: 'Rinde estimado', tipo: 'num', unidad: 'kg/ha',
+                     ayuda: 'Por conteo de vainas, en etapas reproductivas avanzadas' },
+    kg:            { label: 'Kg enviados', tipo: 'num', unidad: 'kg' },
+    nota:          { label: 'Nota', tipo: 'texto', placeholder: 'Opcional' }
 };
 
-// Bloques narrados. Los chips son las frases que más se repiten en los mensajes
-// reales: se tocan y la app arma la oración, en vez de tipearla con el sol de frente.
+// Bloques narrados. Los chips son las frases que más se repiten: se tocan y la
+// app arma la oración, en vez de tipearla con el sol de frente. Los que tienen
+// `opciones` suman una lista desplegable (calificación) arriba de los chips.
+// Todos tienen además texto libre para observaciones.
 const BLOQUES_TEXTO = {
     condicion: {
         label: 'Condición general', emoji: '🫧',
         chips: ['Humedad muy buena', 'Humedad buena', 'Humedad justa', 'Piso firme', 'Lote parejo', 'Buena cama de siembra']
     },
-    desarrollo: {
-        label: 'Estado del cultivo', emoji: '🌱',
-        chips: ['Excelente desarrollo aéreo', 'Buen desarrollo radicular', 'Buena ramificación',
-                'Nodulación muy buena', 'Sin nodulación significativa', 'Distribución de plantas muy buena']
-    },
-    sembradoras: {
-        label: 'Funcionamiento de sembradoras', emoji: '⚙️',
-        chips: ['Trabajando bien', 'Se tranca el ingreso de semilla al dosificador',
-                'Paradas frecuentes para corregir', 'Carga con pinche del bigbag a la tolva']
-    },
     semilla: {
         label: 'Detalle del envío', emoji: '🚛',
         chips: ['Inoculado en planta', 'Inoculado a campo', 'Semilla curada', 'Entregado en bigbag']
     },
+    inoculado: {
+        label: 'Calidad de inoculado', emoji: '🧪',
+        opciones: ['Muy buena', 'Buena', 'Regular', 'Mala', 'Sin inocular'],
+        chips: ['Inoculado en planta', 'Inoculado a campo', 'Cobertura pareja', 'Cobertura despareja']
+    },
     plagas: {
-        label: 'Plagas y enfermedades', emoji: '🐛', listado: true,
-        chips: ['Sin plagas de importancia económica', 'Sin enfermedades', 'Orugas cortadoras',
-                'Isoca bolillera', 'Isoca medidora', 'Chinches', 'Defoliación leve',
-                'Fusarium', 'Alternaria', 'Rizoctonia']
+        label: 'Plagas', emoji: '🐛', listado: true,
+        chips: ['Sin plagas de importancia económica', 'Orugas cortadoras', 'Isoca bolillera', 'Isoca medidora',
+                'Chinches', 'Trips', 'Pulgones', 'Defoliación leve']
+    },
+    enfermedades: {
+        label: 'Enfermedades', emoji: '🍂', listado: true,
+        chips: ['Sin enfermedades', 'Fusarium', 'Alternaria', 'Rizoctonia', 'Ascochyta', 'Esclerotinia', 'Botrytis']
     },
     malezas: {
         label: 'Malezas', emoji: '🌿', listado: true,
         chips: ['Lote limpio', 'Parietaria', 'Peludilla', 'Malva', 'Girasol guacho', 'Soja guacha',
                 'Rama negra', 'Yuyo colorado', 'Sorgo de Alepo', 'Chloris']
     },
+    otras_obs: {
+        label: 'Otras observaciones', emoji: '📝',
+        chips: ['Nodulación muy buena', 'Nodulación escasa', 'Buen desarrollo', 'Desarrollo desparejo',
+                'Buena estructura de cultivo', 'Buena ramificación']
+    },
     observaciones: { label: 'Observaciones', emoji: '📝', chips: [] },
     acciones: {
-        label: 'Acciones y seguimiento', emoji: '🔎',
-        chips: ['Aplicar posterior a la siembra', 'Continuar monitoreando', 'Nueva evaluación esta semana',
-                'Evaluar carpida manual en sectores', 'Sin acciones pendientes']
+        label: 'Acciones', emoji: '🔎',
+        chips: ['Sin acciones pendientes', 'Aplicar herbicida', 'Aplicar insecticida', 'Aplicar fungicida',
+                'Continuar monitoreando', 'Nueva evaluación esta semana']
+    },
+    acciones_secado: {
+        label: 'Acciones y estrategia de secado', emoji: '🔎',
+        chips: ['Aplicar desecante', 'Esperar secado natural', 'Preparar cosechadoras', 'Preparar silobolsas',
+                'Continuar monitoreando']
     }
 };
 
-const CLAVE_CONTRATOS_PROD = 'braun_contratos_prod';
+const LOTE_GENERAL = 'Todo el campo';
+const CLAVE_ESTRUCTURA = 'braun_prod_estructura_v1';
+const CLAVE_MATRICULA = 'braun_inf_matricula';
 
 // ---------------------------------------------------------------------------
 // 2. ESTADO DEL SUBMÓDULO
@@ -140,8 +168,12 @@ const CLAVE_CONTRATOS_PROD = 'braun_contratos_prod';
 let informeActual = null;        // el informe en edición (con .Lotes y .Textos)
 let mediaActual = [];            // media del informe abierto: metadatos + objectURL (el Blob queda en IndexedDB)
 let informesRemotos = [];        // lo que devolvió el backend
-let informesRenderizados = [];   // la lista filtrada que se está viendo
-let tipoInformeSel = 'siembra';  // tipo elegido en el formulario de arranque
+let informesPintados = [];       // los informes de la carpeta abierta, para abrir por índice
+let carpetaContrato = null;      // Id_Contrato abierto (null = viendo los contratos)
+let carpetaCampo = null;         // Id_Campo abierto (null = viendo los campos del contrato)
+let contratoEnEdicion = null;    // copia del contrato del modal (null = nuevo)
+let campoEnEdicion = null;       // copia del campo del modal
+let nuevoInformeSel = { tipo: 'siembra', alcance: 'general', lotes: [] };
 
 // Conserva el 0: escapeHtml(0) devuelve '' y un "% de daño = 0" aparecía vacío
 // al volver a abrir el informe (DAT-11 de la auditoría del 30/10).
@@ -169,183 +201,647 @@ function fechaCortaAR(iso) {
     return `${p[2]}/${p[1]}/${p[0]}`;
 }
 
+function idNuevo(prefijo) {
+    return prefijo + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+}
+
 // ---------------------------------------------------------------------------
-// 3. CONTRATOS (catálogo local)
+// 3. CONTRATOS Y CAMPOS (copia local + Sheet)
 // ---------------------------------------------------------------------------
-// Viven en localStorage, como el resto de los catálogos de la app: son pocos,
-// los edita una sola persona y así el agrónomo los tiene aunque salga sin señal.
-// Cuando haya más de un cargador, pasan al Sheet.
-function obtenerContratosProd() {
+// Los crea el operario en el campo, muchas veces sin señal: se guardan primero
+// en el celular (localStorage, son pocos y livianos) y suben solos cuando hay
+// conexión. `_synced: false` = falta subirlo; `_error` = el servidor lo
+// rechazó (código repetido, por ejemplo) y no se reintenta hasta editarlo.
+function leerEstructura() {
     try {
-        const g = JSON.parse(localStorage.getItem(CLAVE_CONTRATOS_PROD) || '[]');
-        return Array.isArray(g) ? g : [];
-    } catch (e) { return []; }
+        const e = JSON.parse(localStorage.getItem(CLAVE_ESTRUCTURA) || '{}');
+        return {
+            contratos: Array.isArray(e.contratos) ? e.contratos : [],
+            campos: Array.isArray(e.campos) ? e.campos : [],
+            eliminados: Array.isArray(e.eliminados) ? e.eliminados : []
+        };
+    } catch (err) { return { contratos: [], campos: [], eliminados: [] }; }
 }
 
-function guardarContratosProd(lista) {
-    localStorage.setItem(CLAVE_CONTRATOS_PROD, JSON.stringify(lista));
+function guardarEstructura(e) {
+    try { localStorage.setItem(CLAVE_ESTRUCTURA, JSON.stringify(e)); }
+    catch (err) { console.error('[informes] No se pudo guardar en el celular:', err); }
 }
 
-function abrirGestorContratos() {
-    renderGestorContratos();
-    document.getElementById('modal-gestor-contratos').classList.add('active');
+function contratoPorId(id) { return leerEstructura().contratos.find(c => c.Id_Contrato === id) || null; }
+function campoPorId(id) { return leerEstructura().campos.find(c => c.Id_Campo === id) || null; }
+
+// Une lo del servidor con lo del celular. Lo pendiente del celular gana (es lo
+// último que se tocó); lo ya subido que el servidor no devuelve se borró en
+// otro dispositivo y se va.
+function unirConServidor(locales, remotos, clave, eliminados) {
+    const borrados = new Set(eliminados.map(x => x.id));
+    const porId = {};
+    remotos.forEach(r => { if (r[clave] && !borrados.has(r[clave])) porId[r[clave]] = Object.assign({}, r, { _synced: true }); });
+    locales.forEach(l => { if (l._synced === false) porId[l[clave]] = l; });
+    return Object.values(porId);
 }
 
-function cerrarGestorContratos() {
-    document.getElementById('modal-gestor-contratos').classList.remove('active');
-    poblarSelectContratos();
+function cargarEstructuraDesdeGoogle() {
+    if (!navigator.onLine || typeof WEB_APP_URL === 'undefined' || WEB_APP_URL.includes('AQUÍ_VA')) return Promise.resolve();
+    return fetch(urlBackend('read_estructura_produccion'))
+        .then(res => res.json())
+        .then(data => {
+            if (!data || !Array.isArray(data.contratos) || !Array.isArray(data.campos)) {
+                console.warn('[informes] El servidor devolvió algo que no son contratos; se conserva lo que había.');
+                return;
+            }
+            const e = leerEstructura();
+            e.contratos = unirConServidor(e.contratos, data.contratos, 'Id_Contrato', e.eliminados);
+            e.campos = unirConServidor(e.campos, data.campos, 'Id_Campo', e.eliminados);
+            guardarEstructura(e);
+            refrescarSiVisible();
+        })
+        .catch(err => console.error('[informes] Error cargando contratos y campos:', err));
 }
 
-function renderGestorContratos() {
-    const ul = document.getElementById('gestor-lista-contratos');
-    if (!ul) return;
-    const lista = obtenerContratosProd();
-    if (lista.length === 0) {
-        ul.innerHTML = '<li class="lista-vacia">Todavía no hay contratos. Cargá el primero abajo.</li>';
+// Sube lo pendiente, de a uno y en orden: contratos antes que sus campos, y al
+// borrar, campos antes que su contrato (el servidor no borra un contrato con campos).
+let _subiendoEstructura = false;
+async function sincronizarEstructura() {
+    if (_subiendoEstructura || !navigator.onLine || typeof enviarAlBackend !== 'function') return;
+    _subiendoEstructura = true;
+    try {
+        const pendientes = leerEstructura();
+        const subir = [
+            ...pendientes.contratos.filter(c => c._synced === false && !c._error).map(c => ({ tipo: 'contrato', item: c })),
+            ...pendientes.campos.filter(c => c._synced === false && !c._error).map(c => ({ tipo: 'campo', item: c }))
+        ];
+        for (const p of subir) {
+            const clave = p.tipo === 'contrato' ? 'Id_Contrato' : 'Id_Campo';
+            const payload = Object.assign({ _accion: p.tipo === 'contrato' ? 'guardar_contrato_produccion' : 'guardar_campo_produccion' }, p.item);
+            delete payload._synced; delete payload._error;
+            try {
+                const r = await enviarAlBackend(payload);
+                if (!r || !r.confirmado) continue;
+                marcarEstructura(p.tipo, p.item[clave], JSON.stringify(p.item), { _synced: true });
+            } catch (err) {
+                if (err && err.rechazadoPorBackend) marcarEstructura(p.tipo, p.item[clave], JSON.stringify(p.item), { _error: err.message });
+                else console.error('[informes] No se pudo subir el ' + p.tipo + ':', err);
+            }
+        }
+
+        const orden = { campo: 0, contrato: 1 };
+        const borrar = leerEstructura().eliminados.slice().sort((a, b) => orden[a.tipo] - orden[b.tipo]);
+        for (const b of borrar) {
+            const payload = b.tipo === 'contrato'
+                ? { _accion: 'eliminar_contrato_produccion', Id_Contrato: b.id }
+                : { _accion: 'eliminar_campo_produccion', Id_Campo: b.id };
+            try {
+                const r = await enviarAlBackend(payload);
+                if (r && r.confirmado) quitarEliminado(b.id);
+            } catch (err) {
+                // El servidor no lo dejó borrar (alguien le cargó algo desde otro
+                // celular): se deja de insistir y vuelve a aparecer en la próxima lectura.
+                if (err && err.rechazadoPorBackend) {
+                    console.warn('[informes] El servidor no dejó borrar:', err.message);
+                    quitarEliminado(b.id);
+                } else console.error('[informes] No se pudo borrar:', err);
+            }
+        }
+    } finally {
+        _subiendoEstructura = false;
+        refrescarSiVisible();
+    }
+}
+
+// Aplica `cambios` solo si el registro sigue igual al que se mandó: si se
+// editó mientras viajaba, queda pendiente y sale en la próxima pasada.
+function marcarEstructura(tipo, id, versionEnviada, cambios) {
+    const e = leerEstructura();
+    const lista = tipo === 'contrato' ? e.contratos : e.campos;
+    const clave = tipo === 'contrato' ? 'Id_Contrato' : 'Id_Campo';
+    const item = lista.find(x => x[clave] === id);
+    if (!item || JSON.stringify(item) !== versionEnviada) return;
+    Object.assign(item, cambios);
+    guardarEstructura(e);
+}
+
+function quitarEliminado(id) {
+    const e = leerEstructura();
+    e.eliminados = e.eliminados.filter(x => x.id !== id);
+    guardarEstructura(e);
+}
+
+// --- 3.1 Modal de contrato ---
+function abrirModalContrato(id) {
+    const c = id ? contratoPorId(id) : null;
+    contratoEnEdicion = c ? JSON.parse(JSON.stringify(c)) : null;
+    document.getElementById('mc-titulo').textContent = c ? 'Editar contrato' : 'Nuevo contrato de producción';
+    document.getElementById('mc-codigo').value = c ? c.Codigo || '' : '';
+    document.getElementById('mc-campania').value = c ? c.Campania || '' : '';
+    document.getElementById('mc-cultivo').value = c ? c.Cultivo || '' : '';
+    document.getElementById('mc-variedad').value = c ? c.Variedad || '' : '';
+    document.getElementById('mc-observaciones').value = c ? c.Observaciones || '' : '';
+    document.getElementById('mc-socio-nuevo').value = '';
+    document.getElementById('mc-cultivos').innerHTML = ((typeof ENUMS !== 'undefined' && ENUMS.cultivoCampo) || [])
+        .map(x => `<option value="${escInf(x)}">`).join('');
+    document.getElementById('mc-socios').dataset.lista = JSON.stringify(c ? (c.Socios || []) : []);
+    pintarSociosModal();
+    const tieneCampos = !!(c && leerEstructura().campos.some(x => x.Id_Contrato === c.Id_Contrato));
+    const btnEliminar = document.getElementById('mc-eliminar');
+    btnEliminar.classList.toggle('hidden', !c);
+    btnEliminar.disabled = tieneCampos;
+    btnEliminar.title = tieneCampos ? 'Tiene campos: borralos primero' : '';
+    document.getElementById('modal-contrato-prod').classList.add('active');
+    if (!c) setTimeout(() => document.getElementById('mc-codigo').focus(), 50);
+}
+
+function cerrarModalContrato() {
+    document.getElementById('modal-contrato-prod').classList.remove('active');
+    contratoEnEdicion = null;
+}
+
+function sociosDelModal() {
+    try { return JSON.parse(document.getElementById('mc-socios').dataset.lista || '[]'); } catch (e) { return []; }
+}
+
+function pintarSociosModal() {
+    const caja = document.getElementById('mc-socios');
+    const socios = sociosDelModal();
+    caja.innerHTML = socios.length
+        ? socios.map((s, i) => `<span class="inf-socio-chip">${escInf(s)}
+            <button type="button" onclick="quitarSocioModal(${i})" title="Quitar">&times;</button></span>`).join('')
+        : '<span class="inf-ayuda">Todavía no hay socios. Puede haber varios por contrato.</span>';
+}
+
+function agregarSocioModal() {
+    const input = document.getElementById('mc-socio-nuevo');
+    const nombre = input.value.trim();
+    if (!nombre) return;
+    const socios = sociosDelModal();
+    if (!socios.some(s => s.toLowerCase() === nombre.toLowerCase())) socios.push(nombre);
+    document.getElementById('mc-socios').dataset.lista = JSON.stringify(socios);
+    input.value = '';
+    input.focus();
+    pintarSociosModal();
+}
+
+function quitarSocioModal(i) {
+    const socios = sociosDelModal();
+    socios.splice(i, 1);
+    document.getElementById('mc-socios').dataset.lista = JSON.stringify(socios);
+    pintarSociosModal();
+}
+
+function guardarContratoModal() {
+    const codigo = document.getElementById('mc-codigo').value.trim();
+    if (!codigo) { alert('Poné el código del contrato.'); return; }
+    // Si quedó un socio escrito sin tocar "Agregar", se suma igual.
+    if (document.getElementById('mc-socio-nuevo').value.trim()) agregarSocioModal();
+
+    const e = leerEstructura();
+    const id = contratoEnEdicion ? contratoEnEdicion.Id_Contrato : idNuevo('CP');
+    if (e.contratos.some(c => c.Id_Contrato !== id && (c.Codigo || '').toLowerCase() === codigo.toLowerCase())) {
+        alert('Ya hay un contrato con el código ' + codigo + '.');
         return;
     }
-    ul.innerHTML = lista.map((c, i) => `
-        <li>
-            <span>
-                <b>${escInf(c.Codigo)}</b> — ${escInf(c.Descripcion || '')}
-                <small style="display:block;color:#888">${escInf(c.Campania || '')} · ${(c.Lotes || []).length} lote(s)</small>
-            </span>
-            <button type="button" class="gestor-btn-quitar" onclick="eliminarContratoProd(${i})" title="Eliminar"><i class="fas fa-trash"></i></button>
-        </li>`).join('');
-}
-
-function guardarContratoProd() {
-    const codigo = document.getElementById('gc-codigo').value.trim();
-    if (!codigo) { alert('Poné al menos el código del contrato.'); return; }
-
-    // "Don Manuel/9F, Ronchi/L1" → [{Campo:'Don Manuel', Lote:'9F'}, ...]
-    const lotes = document.getElementById('gc-lotes').value.split(',')
-        .map(s => s.trim()).filter(Boolean)
-        .map(s => {
-            const partes = s.split('/');
-            return partes.length > 1
-                ? { Campo: partes[0].trim(), Lote: partes.slice(1).join('/').trim() }
-                : { Campo: '', Lote: partes[0].trim() };
-        });
-
-    const lista = obtenerContratosProd();
-    const nuevo = {
-        Id_Contrato: 'CT-' + Date.now(),
+    const contrato = {
+        Id_Contrato: id,
         Codigo: codigo,
-        Descripcion: document.getElementById('gc-descripcion').value.trim(),
-        Campania: document.getElementById('gc-campania').value.trim(),
-        Cultivo: document.getElementById('gc-cultivo').value.trim(),
-        Lotes: lotes
+        Campania: document.getElementById('mc-campania').value.trim(),
+        Cultivo: document.getElementById('mc-cultivo').value.trim(),
+        Variedad: document.getElementById('mc-variedad').value.trim(),
+        Socios: sociosDelModal(),
+        Observaciones: document.getElementById('mc-observaciones').value.trim(),
+        usuario_registro: (contratoEnEdicion && contratoEnEdicion.usuario_registro) ||
+            ((typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''),
+        _synced: false
     };
-
-    // Mismo código = se reemplaza, no se duplica.
-    const idx = lista.findIndex(c => (c.Codigo || '').toLowerCase() === codigo.toLowerCase());
-    if (idx !== -1) nuevo.Id_Contrato = lista[idx].Id_Contrato;
-    if (idx !== -1) lista[idx] = nuevo; else lista.push(nuevo);
-
-    guardarContratosProd(lista);
-    ['gc-codigo', 'gc-descripcion', 'gc-campania', 'gc-cultivo', 'gc-lotes']
-        .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-    renderGestorContratos();
-    poblarSelectContratos();
+    const i = e.contratos.findIndex(c => c.Id_Contrato === id);
+    if (i === -1) e.contratos.push(contrato); else e.contratos[i] = contrato;
+    // Si cambió el código, los campos lo llevan copiado.
+    e.campos.forEach(c => {
+        if (c.Id_Contrato === id && c.Codigo_Contrato !== codigo) { c.Codigo_Contrato = codigo; c._synced = false; delete c._error; }
+    });
+    guardarEstructura(e);
+    cerrarModalContrato();
+    if (i === -1) carpetaContrato = id; // recién creado: se entra directo a cargarle campos
+    renderInformesCampo();
+    sincronizarEstructura();
 }
 
-function eliminarContratoProd(i) {
-    const lista = obtenerContratosProd();
-    if (!lista[i]) return;
-    if (!confirm(`¿Eliminar el contrato ${lista[i].Codigo}?\n\nLos informes ya cargados no se borran.`)) return;
-    lista.splice(i, 1);
-    guardarContratosProd(lista);
-    renderGestorContratos();
-    poblarSelectContratos();
+function eliminarContratoModal() {
+    if (!contratoEnEdicion) return;
+    const id = contratoEnEdicion.Id_Contrato;
+    const e = leerEstructura();
+    if (e.campos.some(c => c.Id_Contrato === id)) { alert('El contrato tiene campos. Borralos primero.'); return; }
+    if (!confirm('¿Eliminar el contrato ' + contratoEnEdicion.Codigo + '?')) return;
+    // Se avisa al servidor siempre: aunque figure pendiente, puede haber llegado
+    // sin que el celular se enterara. Borrar algo que no está no es error.
+    e.contratos = e.contratos.filter(c => c.Id_Contrato !== id);
+    e.eliminados.push({ tipo: 'contrato', id: id });
+    guardarEstructura(e);
+    cerrarModalContrato();
+    carpetaContrato = null;
+    carpetaCampo = null;
+    renderInformesCampo();
+    sincronizarEstructura();
 }
 
-function poblarSelectContratos() {
-    const lista = obtenerContratosProd();
-    const sel = document.getElementById('inf-contrato');
-    if (sel) {
-        const previo = sel.value;
-        sel.innerHTML = lista.length
-            ? lista.map(c => `<option value="${escInf(c.Id_Contrato)}">${escInf(c.Codigo)}${c.Descripcion ? ' — ' + escInf(c.Descripcion) : ''}</option>`).join('')
-            : '<option value="">— Cargá un contrato con el engranaje —</option>';
-        if (previo) sel.value = previo;
+// --- 3.2 Modal de campo ---
+function abrirModalCampo(id) {
+    const contrato = contratoPorId(carpetaContrato);
+    if (!contrato) return;
+    const c = id ? campoPorId(id) : null;
+    campoEnEdicion = c ? JSON.parse(JSON.stringify(c)) : { Lotes: [] };
+    document.getElementById('mca-titulo').textContent = c ? 'Editar campo' : 'Nuevo campo';
+    document.getElementById('mca-contrato').textContent = contrato.Codigo;
+    document.getElementById('mca-establecimiento').value = c ? c.Establecimiento || '' : '';
+    // Socio: se elige de los del contrato, o se escribe uno nuevo (que se suma al contrato).
+    const socios = contrato.Socios || [];
+    document.getElementById('mca-socios').innerHTML = socios.map(s => `<option value="${escInf(s)}">`).join('');
+    document.getElementById('mca-socio').value = c ? c.Socio || '' : (socios.length === 1 ? socios[0] : '');
+    pintarLotesModalCampo();
+    const tieneInformes = !!c;
+    const btnEliminar = document.getElementById('mca-eliminar');
+    btnEliminar.classList.toggle('hidden', !c);
+    if (c) {
+        // Se habilita cuando se sabe si tiene informes (están en IndexedDB).
+        btnEliminar.disabled = true;
+        obtenerInformesTodos().then(lista => {
+            const conInformes = lista.some(x => x.Id_Campo === c.Id_Campo);
+            btnEliminar.disabled = conInformes;
+            btnEliminar.title = conInformes ? 'Tiene informes: borralos primero' : '';
+        });
     }
-    const filtro = document.getElementById('filter-inf-contrato');
-    if (filtro) {
-        const previo = filtro.value;
-        filtro.innerHTML = '<option value="">Todos</option>' +
-            lista.map(c => `<option value="${escInf(c.Codigo)}">${escInf(c.Codigo)}</option>`).join('');
-        filtro.value = previo || '';
+    document.getElementById('modal-campo-prod').classList.add('active');
+    if (!tieneInformes) setTimeout(() => document.getElementById('mca-establecimiento').focus(), 50);
+}
+
+function cerrarModalCampo() {
+    document.getElementById('modal-campo-prod').classList.remove('active');
+    campoEnEdicion = null;
+}
+
+function pintarLotesModalCampo() {
+    const caja = document.getElementById('mca-lotes');
+    const lotes = campoEnEdicion.Lotes || [];
+    caja.innerHTML = lotes.length ? lotes.map((l, i) => `
+        <div class="inf-lote-fila">
+            <input type="text" value="${escInf(l.Lote || '')}" placeholder="Lote (ej. 9F)" maxlength="30"
+                   oninput="setLoteModalCampo(${i},'Lote',this.value)">
+            <input type="text" inputmode="decimal" value="${escInf(l.Sup_ha === undefined ? '' : numAR(l.Sup_ha))}" placeholder="ha"
+                   oninput="setLoteModalCampo(${i},'Sup_ha',this.value)">
+            <input type="text" inputmode="decimal" value="${escInf(l.Dist_cm === undefined ? '' : numAR(l.Dist_cm))}" placeholder="cm"
+                   oninput="setLoteModalCampo(${i},'Dist_cm',this.value)">
+            <button type="button" class="btn-inf-borrar" onclick="quitarLoteModalCampo(${i})" title="Quitar lote"><i class="fas fa-trash"></i></button>
+        </div>`).join('')
+        : '<p class="inf-ayuda">Sin lotes. Si el informe va a ser siempre de todo el campo, no hace falta cargarlos.</p>';
+    document.getElementById('mca-lotes-cab').classList.toggle('hidden', !lotes.length);
+}
+
+function agregarLoteModalCampo() {
+    campoEnEdicion.Lotes = campoEnEdicion.Lotes || [];
+    // La distancia entre líneas suele ser la misma en todo el campo: se copia la del lote anterior.
+    const anterior = campoEnEdicion.Lotes[campoEnEdicion.Lotes.length - 1];
+    campoEnEdicion.Lotes.push({ Lote: '', Dist_cm: anterior && anterior.Dist_cm !== '' ? anterior.Dist_cm : undefined });
+    pintarLotesModalCampo();
+    const inputs = document.querySelectorAll('#mca-lotes .inf-lote-fila input:first-child');
+    if (inputs.length) inputs[inputs.length - 1].focus();
+}
+
+function quitarLoteModalCampo(i) {
+    campoEnEdicion.Lotes.splice(i, 1);
+    pintarLotesModalCampo();
+}
+
+function setLoteModalCampo(i, campo, valor) {
+    const l = campoEnEdicion.Lotes[i];
+    if (!l) return;
+    if (campo === 'Lote') l.Lote = valor;
+    else l[campo] = String(valor).trim() === '' ? undefined : parseNumeroUsuario(valor);
+}
+
+function guardarCampoModal() {
+    const establecimiento = document.getElementById('mca-establecimiento').value.trim();
+    if (!establecimiento) { alert('Poné el nombre del campo.'); return; }
+    const contrato = contratoPorId(carpetaContrato);
+    if (!contrato) return;
+    const e = leerEstructura();
+    const id = campoEnEdicion.Id_Campo || idNuevo('CA');
+    if (e.campos.some(c => c.Id_Campo !== id && c.Id_Contrato === contrato.Id_Contrato &&
+            (c.Establecimiento || '').toLowerCase() === establecimiento.toLowerCase())) {
+        alert('El campo ' + establecimiento + ' ya está cargado en este contrato.');
+        return;
     }
+    const nombres = new Set();
+    const lotes = (campoEnEdicion.Lotes || []).filter(l => {
+        const n = String(l.Lote || '').trim().toUpperCase();
+        if (!n || nombres.has(n)) return false;
+        nombres.add(n);
+        return true;
+    }).map(l => ({ Lote: String(l.Lote).trim(), Sup_ha: l.Sup_ha, Dist_cm: l.Dist_cm }));
+
+    const socio = document.getElementById('mca-socio').value.trim();
+    const campo = {
+        Id_Campo: id,
+        Id_Contrato: contrato.Id_Contrato,
+        Codigo_Contrato: contrato.Codigo,
+        Establecimiento: establecimiento,
+        Socio: socio,
+        Lotes: lotes,
+        usuario_registro: campoEnEdicion.usuario_registro ||
+            ((typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''),
+        _synced: false
+    };
+    const i = e.campos.findIndex(c => c.Id_Campo === id);
+    if (i === -1) e.campos.push(campo); else e.campos[i] = campo;
+    // Un socio nuevo escrito en el campo pasa a ser socio del contrato.
+    const ct = e.contratos.find(c => c.Id_Contrato === contrato.Id_Contrato);
+    if (socio && ct && !(ct.Socios || []).some(s => s.toLowerCase() === socio.toLowerCase())) {
+        ct.Socios = (ct.Socios || []).concat([socio]);
+        ct._synced = false;
+        delete ct._error;
+    }
+    guardarEstructura(e);
+    cerrarModalCampo();
+    if (i === -1) carpetaCampo = id;
+    renderInformesCampo();
+    sincronizarEstructura();
+}
+
+async function eliminarCampoModal() {
+    if (!campoEnEdicion || !campoEnEdicion.Id_Campo) return;
+    const id = campoEnEdicion.Id_Campo;
+    const informes = await obtenerInformesTodos();
+    if (informes.some(x => x.Id_Campo === id)) { alert('El campo tiene informes. Borralos primero.'); return; }
+    if (!confirm('¿Eliminar el campo ' + campoEnEdicion.Establecimiento + '?')) return;
+    const e = leerEstructura();
+    e.campos = e.campos.filter(c => c.Id_Campo !== id);
+    e.eliminados.push({ tipo: 'campo', id: id });
+    guardarEstructura(e);
+    cerrarModalCampo();
+    carpetaCampo = null;
+    renderInformesCampo();
+    sincronizarEstructura();
 }
 
 // ---------------------------------------------------------------------------
-// 4. APERTURA DEL SUBMÓDULO
+// 4. CARPETAS: Contratos → Campos → Informes
 // ---------------------------------------------------------------------------
 function abrirInformesCampo() {
-    poblarSelectContratos();
-    poblarFiltroTipos();
-    renderChipsTipoInforme();
-    resetFormInforme();
-    switchTabInformes('lista');
+    carpetaContrato = null;
+    carpetaCampo = null;
     cambiarVista('view-informes-campo');
     pedirAlmacenamientoPersistente();
     mostrarEspacioDisponible();
-    if (navigator.onLine) cargarInformesDesdeGoogle();
-    renderListaInformes();
+    renderInformesCampo();
+    if (navigator.onLine) {
+        cargarEstructuraDesdeGoogle().then(sincronizarEstructura);
+        cargarInformesDesdeGoogle();
+    }
 }
 
-function switchTabInformes(tab) {
-    const lista = document.getElementById('tab-content-lista-inf');
-    const nuevo = document.getElementById('tab-content-nuevo-inf');
-    if (!lista || !nuevo) return;
-    if (tab === 'nuevo') {
-        lista.classList.add('hidden');
-        nuevo.classList.remove('hidden');
-        resetFormInforme();
+function refrescarSiVisible() {
+    const vista = document.getElementById('view-informes-campo');
+    if (vista && !vista.classList.contains('hidden')) renderInformesCampo();
+}
+
+// Local pisa a remoto: la copia del dispositivo es la de trabajo y puede tener
+// cambios que todavía no subieron.
+async function obtenerInformesTodos() {
+    const locales = await obtenerInformesLocales();
+    const porId = {};
+    informesRemotos.forEach(r => { porId[r.Id_Informe] = r; });
+    locales.forEach(l => { porId[l.Id_Informe] = l; });
+    return Object.values(porId);
+}
+
+function abrirCarpetaContrato(id) { carpetaContrato = id; carpetaCampo = null; renderInformesCampo(); window.scrollTo(0, 0); }
+function abrirCarpetaCampo(id) { carpetaCampo = id; renderInformesCampo(); window.scrollTo(0, 0); }
+
+function subirNivelInformes() {
+    if (carpetaCampo) carpetaCampo = null;
+    else carpetaContrato = null;
+    renderInformesCampo();
+}
+
+// La flecha de atrás del encabezado sube de carpeta antes de salir del módulo.
+// Devuelve true si se encargó (app.js no hace nada más).
+function atrasEnInformesCampo() {
+    const vistaInforme = document.getElementById('view-informe-activo');
+    if (vistaInforme && !vistaInforme.classList.contains('hidden')) {
+        volverAListaInformes();
+        return true;
+    }
+    const vista = document.getElementById('view-informes-campo');
+    if (!vista || vista.classList.contains('hidden') || (!carpetaContrato && !carpetaCampo)) return false;
+    subirNivelInformes();
+    return true;
+}
+
+// El botón del encabezado crea lo que corresponde al nivel en el que se está.
+function accionNuevoInformes() {
+    if (carpetaCampo) abrirModalNuevoInforme();
+    else if (carpetaContrato) abrirModalCampo(null);
+    else abrirModalContrato(null);
+}
+
+function resumenLista(lista, max) {
+    const n = max || 2;
+    if (lista.length <= n) return lista.join(', ');
+    return lista.slice(0, n).join(', ') + ` y ${lista.length - n} más`;
+}
+
+function badgePendiente(item) {
+    if (item && item._error) return `<span class="informe-badge-error" title="${escInf(item._error)}"><i class="fas fa-triangle-exclamation"></i> No se pudo subir</span>`;
+    if (item && item._synced === false) return '<span class="informe-badge-pendiente"><i class="fas fa-cloud-arrow-up"></i> Sin sincronizar</span>';
+    return '';
+}
+
+async function renderInformesCampo() {
+    const e = leerEstructura();
+    // Una carpeta que ya no existe (se borró en otro celular) se cierra sola.
+    if (carpetaContrato && !e.contratos.some(c => c.Id_Contrato === carpetaContrato)) { carpetaContrato = null; carpetaCampo = null; }
+    if (carpetaCampo && !e.campos.some(c => c.Id_Campo === carpetaCampo)) carpetaCampo = null;
+
+    const informes = await obtenerInformesTodos();
+    const contrato = carpetaContrato ? e.contratos.find(c => c.Id_Contrato === carpetaContrato) : null;
+    const campo = carpetaCampo ? e.campos.find(c => c.Id_Campo === carpetaCampo) : null;
+
+    // Encabezado y barra de la carpeta abierta
+    const titulo = document.getElementById('inf-header-titulo');
+    const subtitulo = document.getElementById('inf-header-subtitulo');
+    const btnNuevo = document.getElementById('btn-inf-nuevo-texto');
+    const barra = document.getElementById('inf-carpeta-abierta');
+    barra.classList.toggle('hidden', !contrato);
+    if (campo) {
+        titulo.textContent = campo.Establecimiento;
+        subtitulo.textContent = `Contrato ${contrato.Codigo}${campo.Socio ? ' · ' + campo.Socio : ''}`;
+        btnNuevo.textContent = 'Nuevo informe';
+        document.getElementById('inf-carpeta-volver-texto').textContent = contrato.Codigo;
+        document.getElementById('inf-carpeta-nombre').textContent = campo.Establecimiento;
+    } else if (contrato) {
+        titulo.textContent = `Contrato ${contrato.Codigo}`;
+        subtitulo.textContent = [contrato.Campania, contrato.Cultivo].filter(Boolean).join(' · ') || 'Campos del contrato';
+        btnNuevo.textContent = 'Nuevo campo';
+        document.getElementById('inf-carpeta-volver-texto').textContent = 'Contratos';
+        document.getElementById('inf-carpeta-nombre').textContent = contrato.Codigo;
     } else {
-        nuevo.classList.add('hidden');
-        lista.classList.remove('hidden');
-        renderListaInformes();
+        titulo.textContent = 'Informes de Campo';
+        subtitulo.textContent = 'Contratos de producción, sus campos y las visitas';
+        btnNuevo.textContent = 'Nuevo contrato';
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-}
 
-function poblarFiltroTipos() {
-    const sel = document.getElementById('filter-inf-tipo');
-    if (!sel) return;
-    sel.innerHTML = '<option value="">Todos</option>' +
-        TIPOS_INFORME.map(t => `<option value="${t.id}">${t.emoji} ${escInf(t.label)}</option>`).join('');
-}
+    const ficha = document.getElementById('inf-ficha');
+    const grilla = document.getElementById('inf-carpetas');
+    const etapas = document.getElementById('inf-etapas');
+    const lista = document.getElementById('lista-informes');
 
-function renderChipsTipoInforme() {
-    const cont = document.getElementById('inf-chips-tipo');
-    if (!cont) return;
-    cont.innerHTML = TIPOS_INFORME.map(t => `
-        <button type="button" class="chip-tipo ${t.id === tipoInformeSel ? 'activo' : ''}"
-                onclick="seleccionarTipoInforme('${t.id}')">${t.emoji} ${escInf(t.label)}</button>`).join('');
-}
-
-function seleccionarTipoInforme(id) {
-    tipoInformeSel = id;
-    renderChipsTipoInforme();
-}
-
-function resetFormInforme() {
-    const f = document.getElementById('form-informe');
-    if (f) f.reset();
-    const fecha = document.getElementById('inf-fecha');
-    if (fecha) fecha.value = hoyLocalISO();
-    const resp = document.getElementById('inf-responsable');
-    poblarSelect(resp, 'personal', '');
-    const sesion = (typeof obtenerSesion === 'function') ? obtenerSesion() : null;
-    if (sesion && resp) {
-        const opt = Array.from(resp.options)
-            .find(o => (o.value || '').trim().toLowerCase() === (sesion.nombre || '').trim().toLowerCase());
-        if (opt) resp.value = opt.value;
+    if (campo) {
+        ficha.innerHTML = fichaCampo(campo);
+        grilla.innerHTML = '';
+        const deCampo = informes.filter(x => x.Id_Campo === campo.Id_Campo)
+            .sort((a, b) => String(b.Fecha || '').localeCompare(String(a.Fecha || '')));
+        etapas.innerHTML = tiraEtapas(deCampo);
+        pintarListaInformes(deCampo);
+    } else if (contrato) {
+        ficha.innerHTML = fichaContrato(contrato);
+        etapas.innerHTML = '';
+        lista.innerHTML = '';
+        informesPintados = [];
+        pintarCarpetasCampos(e.campos.filter(c => c.Id_Contrato === contrato.Id_Contrato), informes);
+    } else {
+        ficha.innerHTML = '';
+        etapas.innerHTML = '';
+        lista.innerHTML = '';
+        informesPintados = [];
+        pintarCarpetasContratos(e, informes);
     }
-    poblarSelectContratos();
-    renderChipsTipoInforme();
+}
+
+function pintarCarpetasContratos(e, informes) {
+    const caja = document.getElementById('inf-carpetas');
+    if (!e.contratos.length) {
+        caja.innerHTML = `<div class="cal-carpetas-vacio">Todavía no hay contratos de producción.<br>
+            Tocá <b>Nuevo contrato</b> para crear el primero.</div>`;
+        return;
+    }
+    const ordenados = e.contratos.slice().sort((a, b) =>
+        String(b.Campania || '').localeCompare(String(a.Campania || '')) || String(a.Codigo).localeCompare(String(b.Codigo)));
+    caja.innerHTML = ordenados.map(c => {
+        const campos = e.campos.filter(x => x.Id_Contrato === c.Id_Contrato);
+        const delContrato = informes.filter(x => x.Id_Contrato === c.Id_Contrato);
+        const ultima = delContrato.map(x => x.Fecha || '').sort().pop();
+        return `<button type="button" class="cal-carpeta" onclick="abrirCarpetaContrato('${escInf(c.Id_Contrato)}')">
+            <div class="cal-carpeta-cab">
+                <span class="cal-carpeta-nombre"><i class="fas fa-folder"></i> ${escInf(c.Codigo)}</span>
+                <span class="cal-carpeta-cantidad">${campos.length} campo${campos.length === 1 ? '' : 's'}</span>
+            </div>
+            ${c.Campania || c.Cultivo ? `<div class="cal-carpeta-dato">${escInf([c.Campania, c.Cultivo, c.Variedad].filter(Boolean).join(' · '))}</div>` : ''}
+            ${(c.Socios || []).length ? `<div class="cal-carpeta-dato">Socios: <b>${escInf(resumenLista(c.Socios))}</b></div>` : ''}
+            <div class="cal-carpeta-dato">${delContrato.length ? `<b>${delContrato.length}</b> informe${delContrato.length === 1 ? '' : 's'} · último ${escInf(fechaCortaAR(ultima))}` : 'Sin informes todavía'}</div>
+            ${badgePendiente(c) ? `<div class="cal-carpeta-dato">${badgePendiente(c)}</div>` : ''}
+        </button>`;
+    }).join('');
+}
+
+function pintarCarpetasCampos(campos, informes) {
+    const caja = document.getElementById('inf-carpetas');
+    if (!campos.length) {
+        caja.innerHTML = `<div class="cal-carpetas-vacio">Este contrato todavía no tiene campos.<br>
+            Tocá <b>Nuevo campo</b> para cargar el primero.</div>`;
+        return;
+    }
+    caja.innerHTML = campos.slice().sort((a, b) => String(a.Establecimiento).localeCompare(String(b.Establecimiento))).map(c => {
+        const delCampo = informes.filter(x => x.Id_Campo === c.Id_Campo)
+            .sort((a, b) => String(b.Fecha || '').localeCompare(String(a.Fecha || '')));
+        const ultimo = delCampo[0];
+        const lotes = (c.Lotes || []).map(l => l.Lote);
+        return `<button type="button" class="cal-carpeta" onclick="abrirCarpetaCampo('${escInf(c.Id_Campo)}')">
+            <div class="cal-carpeta-cab">
+                <span class="cal-carpeta-nombre"><i class="fas fa-folder"></i> ${escInf(c.Establecimiento)}</span>
+                <span class="cal-carpeta-cantidad">${delCampo.length} informe${delCampo.length === 1 ? '' : 's'}</span>
+            </div>
+            ${c.Socio ? `<div class="cal-carpeta-dato">Socio: <b>${escInf(c.Socio)}</b></div>` : ''}
+            <div class="cal-carpeta-dato">${lotes.length ? `Lotes: <b>${escInf(resumenLista(lotes, 4))}</b>` : 'Sin lotes cargados'}</div>
+            <div class="cal-carpeta-dato">${ultimo ? `Último: <b>${tipoInforme(ultimo.Tipo).emoji} ${escInf(tipoInforme(ultimo.Tipo).label)}</b> · ${escInf(fechaCortaAR(ultimo.Fecha))}` : 'Sin informes todavía'}</div>
+            ${badgePendiente(c) ? `<div class="cal-carpeta-dato">${badgePendiente(c)}</div>` : ''}
+        </button>`;
+    }).join('');
+}
+
+function fichaContrato(c) {
+    const datos = [
+        ['Campaña', c.Campania], ['Cultivo', c.Cultivo], ['Variedad', c.Variedad],
+        ['Socios', (c.Socios || []).join(', ')], ['Observaciones', c.Observaciones]
+    ].filter(d => d[1]);
+    return `<div class="inf-ficha">
+        <div class="inf-ficha-datos">
+            ${datos.length ? datos.map(d => `<div><span>${d[0]}</span><b>${escInf(d[1])}</b></div>`).join('') : '<div><span>Contrato</span><b>Sin datos cargados</b></div>'}
+        </div>
+        <div class="inf-ficha-acciones">
+            ${badgePendiente(c)}
+            <button type="button" class="cal-carpeta-volver" onclick="abrirModalContrato('${escInf(c.Id_Contrato)}')"><i class="fas fa-pen"></i> Editar contrato</button>
+        </div>
+    </div>`;
+}
+
+function fichaCampo(c) {
+    const lotes = (c.Lotes || []).map(l => {
+        const extra = [l.Sup_ha !== undefined && l.Sup_ha !== '' ? numAR(l.Sup_ha) + ' ha' : '',
+                       l.Dist_cm !== undefined && l.Dist_cm !== '' ? numAR(l.Dist_cm) + ' cm' : ''].filter(Boolean).join(' · ');
+        return `<span class="inf-lote-chip">${escInf(l.Lote)}${extra ? ` <small>${escInf(extra)}</small>` : ''}</span>`;
+    }).join('');
+    return `<div class="inf-ficha">
+        <div class="inf-ficha-datos">
+            <div><span>Socio</span><b>${escInf(c.Socio || '—')}</b></div>
+            <div class="inf-ficha-lotes"><span>Lotes</span>${lotes || '<b>Sin lotes cargados</b>'}</div>
+        </div>
+        <div class="inf-ficha-acciones">
+            ${badgePendiente(c)}
+            <button type="button" class="cal-carpeta-volver" onclick="abrirModalCampo('${escInf(c.Id_Campo)}')"><i class="fas fa-pen"></i> Editar campo</button>
+        </div>
+    </div>`;
+}
+
+// En qué etapa va el campo: cada etapa con su última visita. Ayuda a no repetir
+// una visita (cada ida al campo cuesta) y a ver de un vistazo qué falta.
+// Gira previa y Envío de semilla son opcionales: se ven solo si se hicieron.
+function tiraEtapas(informes) {
+    return `<div class="inf-etapas">${TIPOS_INFORME.map(t => {
+        const deEtapa = informes.filter(x => x.Tipo === t.id);
+        const hecha = deEtapa.length > 0;
+        if (t.extra && !hecha) return '';
+        const ultima = hecha ? fechaCortaAR(deEtapa[0].Fecha) : '';
+        return `<div class="inf-etapa${hecha ? ' hecha' : ''}">
+            <span>${t.emoji} ${escInf(t.label)}</span>
+            <small>${hecha ? escInf(ultima) + (deEtapa.length > 1 ? ` · ${deEtapa.length} visitas` : '') : 'Pendiente'}</small>
+        </div>`;
+    }).join('')}</div>`;
+}
+
+function pintarListaInformes(lista) {
+    const cont = document.getElementById('lista-informes');
+    informesPintados = lista;
+    if (!lista.length) {
+        cont.innerHTML = '<p class="lista-vacia">Todavía no hay informes de este campo. Tocá <b>Nuevo informe</b>.</p>';
+        return;
+    }
+    cont.innerHTML = lista.map((x, i) => {
+        const t = tipoInforme(x.Tipo);
+        const lotes = (x.Lotes || []).filter(l => l.Lote).map(l => l.Lote).join(' · ');
+        return `<div class="informe-card" onclick="abrirInformeDesdeLista(${i})">
+            <div class="informe-card-top">
+                <span class="informe-tipo">${t.emoji} ${escInf(t.label)}</span>
+                <span class="informe-fecha">${escInf(fechaCortaAR(x.Fecha))}</span>
+            </div>
+            <div class="informe-card-body">
+                <b>${x.Alcance === 'general' ? 'Todo el campo' : 'Por lote'}</b>
+                ${lotes && x.Alcance !== 'general' ? `<span class="informe-lotes">${escInf(lotes)}</span>` : ''}
+            </div>
+            <div class="informe-card-pie">
+                <span>${escInf(x.Responsable || '')}</span>
+                ${x._synced === false ? '<span class="informe-badge-pendiente"><i class="fas fa-cloud-arrow-up"></i> Sin sincronizar</span>' : ''}
+            </div>
+        </div>`;
+    }).join('');
 }
 
 // ---------------------------------------------------------------------------
@@ -387,39 +883,125 @@ function mostrarEspacioDisponible() {
 }
 
 // ---------------------------------------------------------------------------
-// 6. CREAR EL INFORME
+// 6. CREAR EL INFORME (desde adentro de un campo)
 // ---------------------------------------------------------------------------
-const _formInforme = document.getElementById('form-informe');
-if (_formInforme) _formInforme.addEventListener('submit', function (e) {
-    e.preventDefault();
-    const contratos = obtenerContratosProd();
-    const contrato = contratos.find(c => c.Id_Contrato === document.getElementById('inf-contrato').value);
-    if (!contrato) { alert('Elegí un contrato. Si no hay ninguno, cargalo con el engranaje.'); return; }
+// Socio, establecimiento y contrato salen de la carpeta: es el encabezado que
+// Pablo repite en todas las etapas, y acá no se tipea nunca.
+function abrirModalNuevoInforme() {
+    const campo = campoPorId(carpetaCampo);
+    if (!campo) return;
+    const contrato = contratoPorId(campo.Id_Contrato);
+    document.getElementById('ni-contexto').textContent =
+        [contrato && 'Contrato ' + contrato.Codigo, campo.Establecimiento, campo.Socio].filter(Boolean).join(' · ');
+    document.getElementById('ni-fecha').value = hoyLocalISO();
+    poblarResponsables(document.getElementById('ni-responsable'));
+    let matricula = '';
+    try { matricula = localStorage.getItem(CLAVE_MATRICULA) || ''; } catch (e) { /* sin localStorage */ }
+    document.getElementById('ni-matricula').value = matricula;
+    nuevoInformeSel = { tipo: nuevoInformeSel.tipo || 'siembra', alcance: 'general', lotes: [] };
+    pintarModalNuevoInforme();
+    document.getElementById('modal-nuevo-informe').classList.add('active');
+}
+
+function cerrarModalNuevoInforme() {
+    document.getElementById('modal-nuevo-informe').classList.remove('active');
+}
+
+// Responsable: los usuarios de la app (hoja "Usuarios"), no una lista fija.
+// Con la lista fija ENUMS.personal, Pablo —el agrónomo— no aparecía.
+function poblarResponsables(select, valor) {
+    const sesion = (typeof obtenerSesion === 'function') ? obtenerSesion() : null;
+    const nombres = (typeof obtenerUsuariosApp === 'function' ? obtenerUsuariosApp() : [])
+        .map(u => u.nombre).filter(Boolean);
+    const elegido = valor || (sesion && sesion.nombre) || '';
+    if (elegido && !nombres.includes(elegido)) nombres.unshift(elegido);
+    nombres.sort((a, b) => a.localeCompare(b, 'es'));
+    select.innerHTML = nombres.map(n => `<option value="${escInf(n)}">${escInf(n)}</option>`).join('');
+    select.value = elegido;
+}
+
+function pintarModalNuevoInforme() {
+    const campo = campoPorId(carpetaCampo);
+    const lotes = (campo && campo.Lotes) || [];
+    document.getElementById('ni-etapas').innerHTML = TIPOS_INFORME.map(t => `
+        <button type="button" class="chip-tipo ${t.id === nuevoInformeSel.tipo ? 'activo' : ''}"
+                onclick="nuevoInformeSel.tipo='${t.id}'; pintarModalNuevoInforme()">${t.emoji} ${escInf(t.label)}</button>`).join('');
+
+    if (!lotes.length) nuevoInformeSel.alcance = 'general';
+    document.getElementById('ni-alcance').innerHTML = `
+        <button type="button" class="chip-tipo ${nuevoInformeSel.alcance === 'general' ? 'activo' : ''}"
+                onclick="nuevoInformeSel.alcance='general'; pintarModalNuevoInforme()"><i class="fas fa-border-all"></i> Todo el campo</button>
+        <button type="button" class="chip-tipo ${nuevoInformeSel.alcance === 'lotes' ? 'activo' : ''}" ${lotes.length ? '' : 'disabled'}
+                onclick="nuevoInformeSel.alcance='lotes'; pintarModalNuevoInforme()"><i class="fas fa-table-cells"></i> Por lote</button>`;
+
+    const cajaLotes = document.getElementById('ni-lotes');
+    if (!lotes.length) {
+        cajaLotes.innerHTML = '<p class="inf-ayuda">Este campo no tiene lotes cargados. Para informar por lote, agregalos con <b>Editar campo</b>.</p>';
+    } else if (nuevoInformeSel.alcance === 'lotes') {
+        cajaLotes.innerHTML = `<p class="inf-ayuda">¿Qué lotes recorriste?</p><div class="chips-frases">${lotes.map(l => `
+            <button type="button" class="chip-frase ${nuevoInformeSel.lotes.includes(l.Lote) ? 'activo' : ''}"
+                    onclick="toggleLoteNuevoInforme(this.dataset.lote)" data-lote="${escInf(l.Lote)}">${escInf(l.Lote)}</button>`).join('')}</div>`;
+    } else {
+        cajaLotes.innerHTML = '';
+    }
+}
+
+function toggleLoteNuevoInforme(lote) {
+    const i = nuevoInformeSel.lotes.indexOf(lote);
+    if (i === -1) nuevoInformeSel.lotes.push(lote); else nuevoInformeSel.lotes.splice(i, 1);
+    pintarModalNuevoInforme();
+}
+
+// La distancia entre líneas de todo el campo, si todos los lotes tienen la misma.
+function distComunDelCampo(campo) {
+    const dists = ((campo && campo.Lotes) || []).map(l => l.Dist_cm).filter(d => d !== undefined && d !== '');
+    return dists.length && dists.every(d => d === dists[0]) ? dists[0] : '';
+}
+
+function empezarInforme() {
+    const campo = campoPorId(carpetaCampo);
+    if (!campo) return;
+    const contrato = contratoPorId(campo.Id_Contrato) || {};
+    const porLote = nuevoInformeSel.alcance === 'lotes';
+    if (porLote && !nuevoInformeSel.lotes.length) { alert('Elegí al menos un lote, o cambiá a "Todo el campo".'); return; }
+    const fecha = document.getElementById('ni-fecha').value;
+    if (!fecha) { alert('Poné la fecha de la visita.'); return; }
+
+    const catalogo = campo.Lotes || [];
+    const lotes = porLote
+        ? catalogo.filter(l => nuevoInformeSel.lotes.includes(l.Lote)).map(l => ({ Lote: l.Lote, dist_cm: l.Dist_cm === undefined ? '' : l.Dist_cm }))
+        : [{ Lote: LOTE_GENERAL, dist_cm: distComunDelCampo(campo) }];
+    const matricula = document.getElementById('ni-matricula').value.trim();
+    try { localStorage.setItem(CLAVE_MATRICULA, matricula); } catch (e) { /* sin localStorage */ }
 
     informeActual = {
         Id_Informe: 'IC-' + Date.now(),
-        Id_Contrato: contrato.Id_Contrato,
-        Codigo: contrato.Codigo,
-        Descripcion: contrato.Descripcion || '',
+        Id_Contrato: contrato.Id_Contrato || campo.Id_Contrato,
+        Codigo: contrato.Codigo || campo.Codigo_Contrato || '',
         Campania: contrato.Campania || '',
         Cultivo: contrato.Cultivo || '',
-        Fecha: document.getElementById('inf-fecha').value,
-        Tipo: tipoInformeSel,
-        Responsable: document.getElementById('inf-responsable').value,
-        Matricula: document.getElementById('inf-matricula').value.trim(),
-        Variedad: document.getElementById('inf-variedad').value.trim(),
-        Lotes: [],
+        Variedad: contrato.Variedad || '',
+        Id_Campo: campo.Id_Campo,
+        Establecimiento: campo.Establecimiento,
+        Socio: campo.Socio || '',
+        Fecha: fecha,
+        Tipo: nuevoInformeSel.tipo,
+        Alcance: porLote ? 'lotes' : 'general',
+        Responsable: document.getElementById('ni-responsable').value,
+        Matricula: matricula,
+        Lotes: lotes,
         Textos: {},
         Estado: 'Borrador',
         usuario_registro: (typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''
     };
     mediaActual = [];
-
+    cerrarModalNuevoInforme();
     guardarInformeLocal(function () {
         renderInformeActivo();
         cambiarVista('view-informe-activo');
+        window.scrollTo(0, 0);
     });
-});
+}
 
 // ---------------------------------------------------------------------------
 // 7. VISTA DEL INFORME ABIERTO
@@ -431,73 +1013,77 @@ function renderInformeActivo() {
 
     document.getElementById('ia-titulo').textContent = `${t.emoji} ${t.label}`;
     document.getElementById('ia-subtitulo').textContent =
-        `${inf.Codigo || ''} · ${fechaCortaAR(inf.Fecha)}${inf.Campania ? ' · ' + inf.Campania : ''}`;
+        [inf.Establecimiento, inf.Socio, fechaCortaAR(inf.Fecha)].filter(Boolean).join(' · ');
 
+    const general = inf.Alcance === 'general';
+    document.getElementById('ia-lotes-titulo').textContent = general ? 'Mediciones · todo el campo' : 'Mediciones por lote';
+    document.getElementById('ia-btn-lote').classList.toggle('hidden', general);
     renderLotesInforme();
     renderBloquesTexto();
     renderMediaInforme();
 }
 
-// --- 7.1 Mediciones por lote ---
+// --- 7.1 Mediciones (por lote, o una sola si es de todo el campo) ---
 function renderLotesInforme() {
     const inf = informeActual;
     const t = tipoInforme(inf.Tipo);
     const cont = document.getElementById('ia-lotes');
-    document.getElementById('ia-contador-lotes').textContent = (inf.Lotes || []).length;
+    const general = inf.Alcance === 'general';
+    document.getElementById('ia-contador-lotes').textContent = general ? '' : (inf.Lotes || []).length;
+    document.getElementById('ia-contador-lotes').classList.toggle('hidden', general);
 
     if (!inf.Lotes || inf.Lotes.length === 0) {
         cont.innerHTML = '<p class="lista-vacia">Sin lotes todavía. Tocá <b>“+ Lote”</b>.</p>';
         return;
     }
 
-    const contrato = obtenerContratosProd().find(c => c.Id_Contrato === inf.Id_Contrato);
-    const lotesCatalogo = (contrato && contrato.Lotes) || [];
+    const campo = campoPorId(inf.Id_Campo);
+    const lotesCatalogo = ((campo && campo.Lotes) || []).map(x => x.Lote);
 
     cont.innerHTML = inf.Lotes.map((l, i) => {
-        const opcionesLote = lotesCatalogo.map(x => {
-            const valor = (x.Campo ? x.Campo + ' / ' : '') + x.Lote;
-            return `<option value="${escInf(valor)}" ${valor === l.Lote ? 'selected' : ''}>${escInf(valor)}</option>`;
-        }).join('');
-
-        const campos = t.camposLote.map(k => {
-            const def = CAMPOS_LOTE[k];
-            if (!def) return '';
-            const val = l[k] === undefined ? '' : l[k];
-            if (def.tipo === 'select') {
-                return `<div class="form-group">
-                    <label>${escInf(def.label)}</label>
-                    <select onchange="setCampoLote(${i},'${k}',this.value)">
-                        <option value="">—</option>
-                        ${def.opciones.map(o => `<option ${o === val ? 'selected' : ''}>${escInf(o)}</option>`).join('')}
-                    </select></div>`;
-            }
-            if (def.tipo === 'num') {
-                return `<div class="form-group">
-                    <label>${escInf(def.label)}${def.unidad ? ' (' + def.unidad + ')' : ''}</label>
-                    <input type="text" inputmode="decimal" value="${escInf(val)}"
-                           onchange="setCampoLote(${i},'${k}',this.value)" placeholder="0"></div>`;
-            }
-            return `<div class="form-group">
-                <label>${escInf(def.label)}</label>
-                <input type="text" value="${escInf(val)}" placeholder="${escInf(def.placeholder || '')}"
-                       onchange="setCampoLote(${i},'${k}',this.value)"></div>`;
-        }).join('');
-
-        return `<div class="inf-lote-card">
-            <div class="inf-lote-head">
-                <select class="inf-lote-select" onchange="setCampoLote(${i},'Lote',this.value)">
+        const campos = t.camposLote.map(k => campoMedicionHtml(k, l, i)).join('');
+        const cabeza = general
+            ? `<div class="inf-lote-general"><i class="fas fa-border-all"></i> ${escInf(LOTE_GENERAL)}</div>`
+            : `<select class="inf-lote-select" onchange="setCampoLote(${i},'Lote',this.value)">
                     <option value="">— Elegí el lote —</option>
-                    ${opcionesLote}
-                    ${l.Lote && !lotesCatalogo.some(x => ((x.Campo ? x.Campo + ' / ' : '') + x.Lote) === l.Lote)
-                        ? `<option value="${escInf(l.Lote)}" selected>${escInf(l.Lote)}</option>` : ''}
+                    ${lotesCatalogo.map(x => `<option value="${escInf(x)}" ${x === l.Lote ? 'selected' : ''}>${escInf(x)}</option>`).join('')}
+                    ${l.Lote && !lotesCatalogo.includes(l.Lote) ? `<option value="${escInf(l.Lote)}" selected>${escInf(l.Lote)}</option>` : ''}
                 </select>
                 <button type="button" class="btn-inf-borrar" onclick="eliminarLoteInforme(${i})" title="Quitar lote">
                     <i class="fas fa-trash"></i>
-                </button>
-            </div>
+                </button>`;
+        return `<div class="inf-lote-card">
+            <div class="inf-lote-head">${cabeza}</div>
             <div class="inf-lote-campos">${campos}</div>
         </div>`;
     }).join('');
+}
+
+function campoMedicionHtml(k, l, i) {
+    const def = CAMPOS_LOTE[k];
+    if (!def) return '';
+    const val = l[k] === undefined ? '' : l[k];
+    if (def.tipo === 'poblacion') return poblacionHtml(l, i);
+    if (def.tipo === 'select') {
+        return `<div class="form-group">
+            <label>${escInf(def.label)}</label>
+            <select onchange="setCampoLote(${i},'${k}',this.value)">
+                <option value="">—</option>
+                ${def.opciones.map(o => `<option ${o === val ? 'selected' : ''}>${escInf(o)}</option>`).join('')}
+                ${val && !def.opciones.includes(val) ? `<option selected>${escInf(val)}</option>` : ''}
+            </select></div>`;
+    }
+    if (def.tipo === 'num') {
+        return `<div class="form-group">
+            <label>${escInf(def.label)}${def.unidad ? ' (' + def.unidad + ')' : ''}</label>
+            <input type="text" inputmode="decimal" value="${escInf(val === '' ? '' : numAR(val))}"
+                   onchange="setCampoLote(${i},'${k}',this.value)" placeholder="0">
+            ${def.ayuda ? `<small class="inf-ayuda">${escInf(def.ayuda)}</small>` : ''}</div>`;
+    }
+    return `<div class="form-group">
+        <label>${escInf(def.label)}</label>
+        <input type="text" value="${escInf(val)}" placeholder="${escInf(def.placeholder || '')}"
+               onchange="setCampoLote(${i},'${k}',this.value)"></div>`;
 }
 
 function agregarLoteInforme() {
@@ -520,11 +1106,108 @@ function setCampoLote(i, campo, valor) {
     const def = CAMPOS_LOTE[campo];
     if (def && def.tipo === 'num' && String(valor).trim() !== '') valor = parseNumeroUsuario(valor);
     informeActual.Lotes[i][campo] = valor;
+    // Al elegir el lote, se trae su distancia entre líneas para la población.
+    if (campo === 'Lote') {
+        const c = campoPorId(informeActual.Id_Campo);
+        const delCatalogo = ((c && c.Lotes) || []).find(x => x.Lote === valor);
+        if (delCatalogo && delCatalogo.Dist_cm !== undefined && delCatalogo.Dist_cm !== '') {
+            informeActual.Lotes[i].dist_cm = delCatalogo.Dist_cm;
+            aplicarPoblacion(informeActual.Lotes[i]);
+            guardarInformeLocal(renderLotesInforme);
+            return;
+        }
+    }
     // Sin re-render: el usuario puede estar tipeando en el campo de al lado.
     guardarInformeLocal();
 }
 
-// --- 7.2 Bloques narrados ---
+// --- 7.2 Población lograda ---
+// Pablo cuenta plantas en distintos puntos (en 1 m o en 3 m de surco) y con la
+// distancia entre líneas lo lleva a plantas por hectárea:
+//   plantas/m  = promedio de los conteos ÷ metros contados
+//   plantas/ha = plantas/m × 10.000 m² ÷ distancia entre líneas (m)
+function calcularPoblacion(l) {
+    const metros = Number(l.metros_conteo) || 1;
+    const conteos = (l.conteos || []).map(Number).filter(n => !isNaN(n));
+    if (!conteos.length) return { plantas_m: '', plantas_ha: '' };
+    const porMetro = conteos.reduce((a, b) => a + b, 0) / conteos.length / metros;
+    const dist = Number(l.dist_cm);
+    return {
+        plantas_m: Math.round(porMetro * 10) / 10,
+        plantas_ha: dist > 0 ? Math.round(porMetro * 10000 / (dist / 100)) : ''
+    };
+}
+
+function aplicarPoblacion(l) {
+    Object.assign(l, calcularPoblacion(l));
+}
+
+function textoPoblacion(l) {
+    if (l.plantas_m === '' || l.plantas_m === undefined) return 'Cargá los conteos para calcular la población.';
+    return `${numAR(l.plantas_m)} plantas/m` + (l.plantas_ha !== '' && l.plantas_ha !== undefined
+        ? ` · ${numAR(l.plantas_ha)} plantas/ha` : ' · falta la distancia entre líneas para las plantas/ha');
+}
+
+function inputConteo(i, valor) {
+    return `<input type="text" inputmode="numeric" class="inf-pob-conteo" value="${escInf(valor === undefined ? '' : numAR(valor))}"
+                   placeholder="${valor === undefined ? '+' : ''}" oninput="setConteo(${i})">`;
+}
+
+function poblacionHtml(l, i) {
+    const metros = Number(l.metros_conteo) || 1;
+    const conteos = l.conteos || [];
+    return `<div class="inf-poblacion">
+        <label>Población lograda</label>
+        <div class="inf-pob-opciones">
+            <span>Contando plantas en</span>
+            <div class="cal-vista-toggle">
+                <button type="button" class="${metros === 1 ? 'activo' : ''}" onclick="setMetrosConteo(${i},1)">1 m</button>
+                <button type="button" class="${metros === 3 ? 'activo' : ''}" onclick="setMetrosConteo(${i},3)">3 m</button>
+            </div>
+            <span>a</span>
+            <input type="text" inputmode="decimal" class="inf-pob-dist" value="${escInf(l.dist_cm === undefined || l.dist_cm === '' ? '' : numAR(l.dist_cm))}"
+                   placeholder="52" oninput="setDistLote(${i}, this.value)">
+            <span>cm entre líneas</span>
+        </div>
+        <div class="inf-pob-conteos" id="pob-conteos-${i}">
+            ${conteos.map(c => inputConteo(i, c)).join('')}${inputConteo(i)}
+        </div>
+        <div class="inf-pob-resultado" id="pob-res-${i}">${escInf(textoPoblacion(l))}</div>
+    </div>`;
+}
+
+// Se actualiza en el lugar, sin volver a pintar: si no, el teclado se cierra
+// cada vez que se pasa al conteo siguiente.
+function setConteo(i) {
+    const l = informeActual && informeActual.Lotes[i];
+    const caja = document.getElementById('pob-conteos-' + i);
+    if (!l || !caja) return;
+    const inputs = Array.from(caja.querySelectorAll('input'));
+    l.conteos = inputs.map(x => x.value.trim()).filter(v => v !== '').map(parseNumeroUsuario);
+    aplicarPoblacion(l);
+    if (inputs[inputs.length - 1].value.trim() !== '') caja.insertAdjacentHTML('beforeend', inputConteo(i));
+    document.getElementById('pob-res-' + i).textContent = textoPoblacion(l);
+    guardarInformeLocal();
+}
+
+function setDistLote(i, valor) {
+    const l = informeActual && informeActual.Lotes[i];
+    if (!l) return;
+    l.dist_cm = String(valor).trim() === '' ? '' : parseNumeroUsuario(valor);
+    aplicarPoblacion(l);
+    document.getElementById('pob-res-' + i).textContent = textoPoblacion(l);
+    guardarInformeLocal();
+}
+
+function setMetrosConteo(i, metros) {
+    const l = informeActual && informeActual.Lotes[i];
+    if (!l) return;
+    l.metros_conteo = metros;
+    aplicarPoblacion(l);
+    guardarInformeLocal(renderLotesInforme);
+}
+
+// --- 7.3 Bloques narrados ---
 function renderBloquesTexto() {
     const inf = informeActual;
     const t = tipoInforme(inf.Tipo);
@@ -538,8 +1221,14 @@ function renderBloquesTexto() {
         if (!def) return '';
         const estado = inf.Textos[k] || { chips: [], texto: '' };
         const chips = def.chips.map(c => `
-            <button type="button" class="chip-frase ${estado.chips.includes(c) ? 'activo' : ''}"
+            <button type="button" class="chip-frase ${(estado.chips || []).includes(c) ? 'activo' : ''}"
                     onclick="toggleChipBloque('${k}', this.dataset.frase)" data-frase="${escInf(c)}">${escInf(c)}</button>`).join('');
+        const desplegable = def.opciones
+            ? `<select class="inf-bloque-select" onchange="setValorBloque('${k}', this.value)">
+                    <option value="">— Elegí —</option>
+                    ${def.opciones.map(o => `<option ${o === estado.valor ? 'selected' : ''}>${escInf(o)}</option>`).join('')}
+               </select>`
+            : '';
 
         return `<div class="inf-bloque">
             <div class="inf-bloque-header">
@@ -547,30 +1236,40 @@ function renderBloquesTexto() {
                 ${hayVoz ? `<button type="button" class="btn-inf-voz" onclick="dictarBloque('${k}', this)" title="Dictar">
                     <i class="fas fa-microphone"></i></button>` : ''}
             </div>
+            ${desplegable}
             ${chips ? `<div class="chips-frases">${chips}</div>` : ''}
             <textarea id="txt-bloque-${k}" class="inf-textarea" rows="2"
-                      placeholder="Agregá lo que no esté en los botones…"
+                      placeholder="Observaciones…"
                       onchange="setTextoBloque('${k}', this.value)">${escInf(estado.texto)}</textarea>
         </div>`;
     }).join('');
 }
 
-function toggleChipBloque(k, frase) {
-    if (!informeActual) return;
+function estadoBloque(k) {
     informeActual.Textos = informeActual.Textos || {};
     const estado = informeActual.Textos[k] || { chips: [], texto: '' };
+    estado.chips = estado.chips || [];
+    informeActual.Textos[k] = estado;
+    return estado;
+}
+
+function toggleChipBloque(k, frase) {
+    if (!informeActual) return;
+    const estado = estadoBloque(k);
     const i = estado.chips.indexOf(frase);
     if (i === -1) estado.chips.push(frase); else estado.chips.splice(i, 1);
-    informeActual.Textos[k] = estado;
     guardarInformeLocal(renderBloquesTexto);
+}
+
+function setValorBloque(k, valor) {
+    if (!informeActual) return;
+    estadoBloque(k).valor = valor;
+    guardarInformeLocal();
 }
 
 function setTextoBloque(k, valor) {
     if (!informeActual) return;
-    informeActual.Textos = informeActual.Textos || {};
-    const estado = informeActual.Textos[k] || { chips: [], texto: '' };
-    estado.texto = valor;
-    informeActual.Textos[k] = estado;
+    estadoBloque(k).texto = valor;
     guardarInformeLocal();
 }
 
@@ -633,19 +1332,20 @@ function agregarMediaInforme(input) {
     });
 }
 
-// La etiqueta que se estampa en la foto: "Don Manuel / 9F · 14,3 sem/m".
+// La etiqueta que se estampa en la foto: "Don Manuel · 9F · 14,3 sem/m".
 // Es exactamente el rótulo que hoy ponen a mano en las fotos del grupo.
 function etiquetaSugerida() {
     const inf = informeActual;
     if (!inf) return '';
     const l = (inf.Lotes || [])[0];
-    if (!l || !l.Lote) return inf.Codigo || '';
+    const lugar = [inf.Establecimiento, l && l.Lote && l.Lote !== LOTE_GENERAL ? l.Lote : ''].filter(Boolean).join(' · ');
+    if (!l) return lugar || inf.Codigo || '';
     const t = tipoInforme(inf.Tipo);
-    const claveNum = t.camposLote.find(k => CAMPOS_LOTE[k] && CAMPOS_LOTE[k].tipo === 'num');
-    const dato = claveNum && l[claveNum]
-        ? ` · ${numAR(parseNumeroUsuario(l[claveNum]))} ${claveNum === 'sem_m' ? 'sem/m' : (claveNum === 'plantas_m' ? 'pl/m' : (CAMPOS_LOTE[claveNum].unidad || ''))}`
-        : '';
-    return `${l.Lote}${dato}`;
+    const clave = t.camposLote.find(k => CAMPOS_LOTE[k] && CAMPOS_LOTE[k].tipo === 'num' && l[k] !== undefined && l[k] !== '');
+    let dato = '';
+    if (t.camposLote.includes('poblacion') && l.plantas_m !== undefined && l.plantas_m !== '') dato = `${numAR(l.plantas_m)} pl/m`;
+    else if (clave) dato = conUnidad(numAR(parseNumeroUsuario(l[clave])), CAMPOS_LOTE[clave].unidad);
+    return [lugar, dato].filter(Boolean).join(' · ');
 }
 
 function comprimirYEtiquetar(file, etiqueta, cb) {
@@ -757,48 +1457,35 @@ function eliminarMediaInforme(id) {
 // ---------------------------------------------------------------------------
 // 9. EL MENSAJE DE WHATSAPP  ← el producto final del submódulo
 // ---------------------------------------------------------------------------
+// Encabezado igual en todas las etapas (Socio, Establecimiento, Fecha: el que
+// usa Pablo), después las mediciones y después los bloques narrados.
 function generarMensajeInforme(inf) {
     const t = tipoInforme(inf.Tipo);
     const L = [];
 
-    // Encabezado: igual al que ya usan en el grupo.
-    L.push(`👇🏻 CTTO ${inf.Codigo}${inf.Descripcion ? ' — ' + inf.Descripcion.toUpperCase() : ''}`);
+    L.push(`👇🏻 CTTO ${inf.Codigo || ''}`);
+    if (inf.Socio) L.push(`🤝 Socio: ${inf.Socio}`);
+    if (inf.Establecimiento) L.push(`🏡 Establecimiento: ${inf.Establecimiento}`);
+    L.push(`📅 ${fechaCortaAR(inf.Fecha)}`);
     L.push('');
     L.push(`${t.emoji} ${t.titulo}${inf.Cultivo ? ' — ' + inf.Cultivo : ''}`);
-    L.push('');
-    L.push(`📅 ${fechaCortaAR(inf.Fecha)}`);
-    if (inf.Variedad) { L.push(''); L.push(`🌱 Variedad: ${inf.Variedad}`); }
+    if (inf.Variedad) L.push(`🌱 Variedad: ${inf.Variedad}`);
 
-    // Mediciones por lote
+    // Mediciones: una tarjeta por lote, o una sola si es de todo el campo
     (inf.Lotes || []).filter(l => l.Lote).forEach(l => {
-        const campos = t.camposLote.filter(k => l[k] !== undefined && String(l[k]).trim() !== '');
-        if (campos.length === 0) { L.push(''); L.push(`🔹 ${l.Lote}`); return; }
-
-        const principal = campos[0];
-        const defP = CAMPOS_LOTE[principal];
-        const valP = defP.tipo === 'num' ? numAR(parseNumeroUsuario(l[principal])) : l[principal];
+        const lineas = t.camposLote.map(k => valorMedicion(k, l)).filter(Boolean);
         L.push('');
-        L.push(`🔹 ${l.Lote} • ${defP.etiquetaMsg || defP.label}: ${conUnidad(valP, defP.unidad)}`);
-
-        campos.slice(1).forEach(k => {
-            const def = CAMPOS_LOTE[k];
-            const val = def.tipo === 'num' ? numAR(parseNumeroUsuario(l[k])) : l[k];
-            const etiqueta = def.etiquetaMsg || def.label;
-            L.push(etiqueta ? `* ${etiqueta}: ${conUnidad(val, def.unidad)}` : `* ${val}`);
-        });
+        L.push(`🔹 ${l.Lote}`);
+        lineas.forEach(x => L.push(`* ${x}`));
     });
 
-    // Bloques narrados: los chips elegidos + lo que se escribió a mano.
+    // Bloques narrados: lo elegido en la lista + los chips + lo escrito a mano.
     t.bloques.forEach(k => {
         const def = BLOQUES_TEXTO[k];
-        const estado = (inf.Textos || {})[k];
-        if (!estado) return;
-        const partes = [];
-        if (estado.chips && estado.chips.length) partes.push(unirFrases(estado.chips, def.listado));
-        if (estado.texto && estado.texto.trim()) partes.push(estado.texto.trim());
-        if (partes.length === 0) return;
+        const texto = textoBloque(def, (inf.Textos || {})[k]);
+        if (!texto) return;
         L.push('');
-        L.push(`${def.emoji} ${def.label}: ${partes.join(' ')}`);
+        L.push(`${def.emoji} ${def.label}: ${texto}`);
     });
 
     if (inf.Responsable) {
@@ -807,6 +1494,33 @@ function generarMensajeInforme(inf) {
     }
 
     return L.join('\n');
+}
+
+// "Etiqueta: valor" de una medición, o '' si no se cargó.
+function valorMedicion(k, l) {
+    const def = CAMPOS_LOTE[k];
+    if (!def) return '';
+    if (def.tipo === 'poblacion') {
+        if (l.plantas_m === undefined || l.plantas_m === '') return '';
+        const n = (l.conteos || []).length;
+        const detalle = [n ? `${n} conteo${n === 1 ? '' : 's'} en ${Number(l.metros_conteo) || 1} m` : '',
+                         l.dist_cm !== undefined && l.dist_cm !== '' ? `a ${numAR(l.dist_cm)} cm` : ''].filter(Boolean).join(', ');
+        const ha = l.plantas_ha !== undefined && l.plantas_ha !== '' ? ` · ${numAR(l.plantas_ha)} pl/ha` : '';
+        return `${def.label}: ${numAR(l.plantas_m)} pl/m${ha}${detalle ? ` (${detalle})` : ''}`;
+    }
+    const v = l[k];
+    if (v === undefined || v === null || String(v).trim() === '') return '';
+    if (def.tipo === 'num') return `${def.label}: ${conUnidad(numAR(parseNumeroUsuario(v)), def.unidad)}`;
+    return def.label === 'Nota' ? String(v) : `${def.label}: ${v}`;
+}
+
+function textoBloque(def, estado) {
+    if (!def || !estado) return '';
+    const partes = [];
+    if (estado.valor) partes.push(estado.valor + '.');
+    if (estado.chips && estado.chips.length) partes.push(unirFrases(estado.chips, def.listado));
+    if (estado.texto && estado.texto.trim()) partes.push(estado.texto.trim());
+    return partes.join(' ');
 }
 
 // Los bloques de enumeración (malezas, plagas) se leen como lista —
@@ -880,7 +1594,7 @@ function nombreArchivoMedia(m) {
 }
 
 // ---------------------------------------------------------------------------
-// 10. PERSISTENCIA LOCAL Y SINCRONIZACIÓN
+// 10. PERSISTENCIA LOCAL Y SINCRONIZACIÓN DE INFORMES
 // ---------------------------------------------------------------------------
 // Guardar en el dispositivo es instantáneo y va en CADA cambio: nunca hay un
 // "guardar" que se pueda olvidar. Subir al servidor, en cambio, va con retraso.
@@ -916,7 +1630,7 @@ function guardarInformeLocal(cb) {
 
 function obtenerInformesLocales() {
     return new Promise(resolve => {
-        if (!db || !db.objectStoreNames.contains('informes_campo')) { resolve([]); return; }
+        if (typeof db === 'undefined' || !db || !db.objectStoreNames.contains('informes_campo')) { resolve([]); return; }
         try {
             const tx = db.transaction(['informes_campo'], 'readonly');
             const req = tx.objectStore('informes_campo').getAll();
@@ -928,7 +1642,9 @@ function obtenerInformesLocales() {
 
 // Sube SOLO el texto del informe (2 KB). La media se queda en el dispositivo
 // hasta la Fase 3 (subida directa a Drive). Ver DOCUMENTACION_PRODUCCION_V2.md §6.
+// De paso sube los contratos y campos pendientes.
 function sincronizarInformesPendientes() {
+    sincronizarEstructura();
     if (!db || !navigator.onLine || typeof WEB_APP_URL === 'undefined' || WEB_APP_URL.includes('AQUÍ_VA')) return;
     if (!db.objectStoreNames.contains('informes_campo')) return;
 
@@ -979,66 +1695,16 @@ function cargarInformesDesdeGoogle() {
             const pareceInformes = Array.isArray(data) && (data.length === 0 || data.some(x => x && x.Id_Informe));
             if (pareceInformes) informesRemotos = data.filter(x => x && x.Id_Informe);
             else console.warn('[informes] El servidor devolvió algo que no son informes; se conserva lo que había.');
-            const vista = document.getElementById('view-informes-campo');
-            if (vista && !vista.classList.contains('hidden')) renderListaInformes();
+            refrescarSiVisible();
         })
         .catch(err => console.error('[informes] Error cargando informes:', err));
 }
 
 // ---------------------------------------------------------------------------
-// 11. LISTADO
+// 11. ABRIR, BORRAR Y VOLVER
 // ---------------------------------------------------------------------------
-async function renderListaInformes() {
-    const cont = document.getElementById('lista-informes');
-    if (!cont) return;
-
-    const locales = await obtenerInformesLocales();
-    // Local pisa a remoto: la copia del dispositivo es la de trabajo y puede
-    // tener cambios que todavía no subieron.
-    const porId = {};
-    informesRemotos.forEach(r => { porId[r.Id_Informe] = r; });
-    locales.forEach(l => { porId[l.Id_Informe] = l; });
-
-    const fContrato = (document.getElementById('filter-inf-contrato') || {}).value || '';
-    const fTipo = (document.getElementById('filter-inf-tipo') || {}).value || '';
-    const fDesde = (document.getElementById('filter-inf-desde') || {}).value || '';
-    const fHasta = (document.getElementById('filter-inf-hasta') || {}).value || '';
-
-    informesRenderizados = Object.values(porId)
-        .filter(x => !fContrato || x.Codigo === fContrato)
-        .filter(x => !fTipo || x.Tipo === fTipo)
-        .filter(x => !fDesde || (x.Fecha || '') >= fDesde)
-        .filter(x => !fHasta || (x.Fecha || '') <= fHasta)
-        .sort((a, b) => String(b.Fecha || '').localeCompare(String(a.Fecha || '')));
-
-    if (informesRenderizados.length === 0) {
-        cont.innerHTML = '<p class="lista-vacia">No hay informes con esos filtros.</p>';
-        return;
-    }
-
-    cont.innerHTML = informesRenderizados.map((x, i) => {
-        const t = tipoInforme(x.Tipo);
-        const lotes = (x.Lotes || []).filter(l => l.Lote).map(l => l.Lote).join(' · ');
-        const pendiente = x._synced === false;
-        return `<div class="informe-card" onclick="abrirInformeDesdeLista(${i})">
-            <div class="informe-card-top">
-                <span class="informe-tipo">${t.emoji} ${escInf(t.label)}</span>
-                <span class="informe-fecha">${escInf(fechaCortaAR(x.Fecha))}</span>
-            </div>
-            <div class="informe-card-body">
-                <b>${escInf(x.Codigo || '')}</b>
-                ${lotes ? `<span class="informe-lotes">${escInf(lotes)}</span>` : ''}
-            </div>
-            <div class="informe-card-pie">
-                <span>${escInf(x.Responsable || '')}</span>
-                ${pendiente ? '<span class="informe-badge-pendiente"><i class="fas fa-cloud-arrow-up"></i> Sin sincronizar</span>' : ''}
-            </div>
-        </div>`;
-    }).join('');
-}
-
 function abrirInformeDesdeLista(i) {
-    const x = informesRenderizados[i];
+    const x = informesPintados[i];
     if (!x) return;
     informeActual = JSON.parse(JSON.stringify(x));
     informeActual.Lotes = informeActual.Lotes || [];
@@ -1047,6 +1713,7 @@ function abrirInformeDesdeLista(i) {
     cargarMediaDelInforme(function () {
         renderInformeActivo();
         cambiarVista('view-informe-activo');
+        window.scrollTo(0, 0);
     });
 }
 
@@ -1086,16 +1753,21 @@ function eliminarInformeActual() {
     }
 }
 
+// Vuelve a la carpeta del campo del informe (que sigue abierta). Saca el
+// informe del historial: si no, la flecha de atrás volvía a abrirlo.
 function volverAListaInformes() {
     mediaActual.forEach(m => { if (m.url) URL.revokeObjectURL(m.url); });
     mediaActual = [];
-    switchTabInformes('lista');
+    if (typeof vistaHistorialNavegacion !== 'undefined' &&
+        vistaHistorialNavegacion[vistaHistorialNavegacion.length - 1] === 'view-informe-activo') vistaHistorialNavegacion.pop();
     cambiarVista('view-informes-campo');
+    renderInformesCampo();
     mostrarEspacioDisponible();
 }
 
 // Reintento cuando vuelve la señal, igual que el resto de la app.
 window.addEventListener('online', function () {
     sincronizarInformesPendientes();
+    cargarEstructuraDesdeGoogle();
     cargarInformesDesdeGoogle();
 });

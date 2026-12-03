@@ -4107,18 +4107,102 @@ body.carga-mp .solo-pt { display: none !important; }
 .inf-mensaje-acciones { display: flex; gap: 10px; }
 .inf-mensaje-acciones button { flex: 1; justify-content: center; }
 
-/* --- Gestor de contratos --- */
-.inf-contrato-form { display: flex; flex-direction: column; gap: 9px; margin-top: 14px; }
-.inf-contrato-form input {
-    width: 100%; padding: 10px 12px;
-    border: 1px solid var(--color-border); border-radius: 8px; font-size: .93rem;
+/* --- Carpetas: barra, ficha del contrato / campo y etapas --- */
+.inf-carpeta-barra { margin-bottom: 12px; }
+.informes-lista .lista-vacia { grid-column: 1 / -1; }
+
+.inf-ficha {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+    background: #fff; border: 1px solid var(--color-border); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 16px;
 }
-.inf-contrato-form .form-group-row { display: flex; gap: 9px; }
+.inf-ficha-datos { display: flex; flex-wrap: wrap; gap: 10px 24px; min-width: 0; }
+.inf-ficha-datos > div { min-width: 0; }
+.inf-ficha-datos > div > span:first-child {
+    display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--color-text-muted); margin-bottom: 2px;
+}
+.inf-ficha-datos b { font-weight: 600; color: var(--color-text-dark); }
+.inf-ficha-lotes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.inf-ficha-lotes > span:first-child { width: 100%; }
+.inf-ficha-acciones { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inf-lote-chip {
+    background: var(--color-bg-light); border: 1px solid var(--color-border); border-radius: 999px;
+    padding: 3px 10px; font-size: .85rem; font-weight: 600; color: var(--color-text-dark);
+}
+.inf-lote-chip small { font-weight: 400; color: var(--color-text-muted); }
+
+.inf-etapas {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 16px;
+}
+.inf-etapa {
+    border: 1px dashed var(--color-border); border-radius: 9px; padding: 8px 10px;
+    font-size: .85rem; color: var(--color-text-muted); background: #fafbfc;
+}
+.inf-etapa span { display: block; font-weight: 600; }
+.inf-etapa small { font-size: .75rem; }
+.inf-etapa.hecha { border-style: solid; border-color: #b7d7a8; background: #f3f9ef; color: var(--color-text-dark); }
+.inf-etapa.hecha small { color: #3f7a2b; font-weight: 600; }
+
+.informe-badge-error {
+    background: #fdecea; color: var(--color-primary);
+    padding: 2px 8px; border-radius: 999px; font-weight: 600; white-space: nowrap; font-size: .78rem;
+}
+
+/* --- Ventanas: contrato, campo y nuevo informe --- */
+.inf-form-modal .form-group { margin-bottom: 0; }
+.inf-form-modal input[type="text"], .inf-form-modal input[type="date"], .inf-form-modal select {
+    width: 100%; padding: 10px 12px; font-size: .95rem;
+    border: 1px solid var(--color-border); border-radius: 8px; background: #fff;
+}
+.inf-form-modal label { display: block; margin-bottom: 5px; font-weight: 600; font-size: .88rem; }
+.inf-modal-acciones { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.inf-modal-acciones .btn-primary { width: auto; margin: 0; }
+.inf-ayuda { display: block; font-size: .8rem; color: var(--color-text-muted); margin: 4px 0; }
+.chip-tipo:disabled { opacity: .45; cursor: not-allowed; }
+
+.inf-socios { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.inf-socio-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: var(--color-bg-light); border: 1px solid var(--color-border); border-radius: 999px;
+    padding: 3px 4px 3px 11px; font-size: .88rem;
+}
+.inf-socio-chip button {
+    border: 0; background: transparent; cursor: pointer; font-size: 1.05rem; line-height: 1;
+    color: var(--color-text-muted); padding: 0 5px;
+}
+
+.inf-lote-fila { display: grid; grid-template-columns: 1.3fr 1fr 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.inf-lote-fila-cab span { font-size: .72rem; color: var(--color-text-muted); }
+.inf-lote-fila input { min-width: 0; }
+
+/* --- Informe abierto: todo el campo, población y calificación --- */
+.inf-lote-general { flex: 1; font-weight: 700; font-size: 1rem; color: var(--color-text-dark); padding: 6px 2px; }
+.inf-poblacion { grid-column: 1 / -1; }
+.inf-pob-opciones {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    font-size: .85rem; color: var(--color-text-muted); margin-bottom: 9px;
+}
+.inf-lote-campos .inf-pob-opciones input.inf-pob-dist { width: 70px; padding: 8px 10px; }
+.inf-lote-campos .cal-vista-toggle button { padding: 7px 12px; }
+.inf-pob-conteos { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
+.inf-lote-campos .inf-pob-conteos input { padding: 10px 6px; text-align: center; }
+.inf-pob-resultado {
+    margin-top: 9px; padding: 9px 12px; border-radius: 8px;
+    background: #f3f9ef; color: #2f5f20; font-weight: 600; font-size: .92rem;
+}
+.inf-bloque-select {
+    width: 100%; padding: 10px 12px; margin-bottom: 10px; font-size: 1rem;
+    border: 1px solid var(--color-border); border-radius: 8px; background: #fff;
+}
 
 @media (max-width: 600px) {
     .inf-lote-campos { grid-template-columns: 1fr 1fr; }
     .informes-lista { grid-template-columns: 1fr; }
     .inf-mensaje-acciones { flex-direction: column; }
+    .inf-etapas { grid-template-columns: 1fr 1fr; }
+    .inf-form-modal .form-group-row { flex-direction: column; gap: 12px; }
+    .inf-form-modal .form-group-row > .form-group { flex: none; }
 }
 
 /* =========================================================================
