@@ -715,6 +715,18 @@ body[data-vista="view-menu-principal"] #header-title { visibility: hidden; }
 .ped-boton-peligro { color: #c62828; }
 .ped-subtitulo { margin: 18px 2px 10px; font-size: 0.95rem; font-weight: 650; color: var(--tinta); display: flex; align-items: center; gap: 8px; }
 .ped-subtitulo i { color: var(--rojo); }
+/* Calibres solicitados: tarjetas en el formulario y en el panel del pedido */
+.ped-calibres-form { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; }
+.ped-calibre-tarjeta, .ped-calibre-fila { border: 1px solid var(--linea); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; background: #fff; }
+.ped-calibre-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ped-calibre-cab b { color: var(--rojo); font-size: 1rem; font-weight: 650; }
+.ped-calibre-cab span { font-size: 0.85rem; font-weight: 600; color: var(--tinta); }
+.ped-calibre-botones { margin-left: auto; display: inline-flex; gap: 2px; }
+.ped-calibre-tarjeta p, .ped-calibre-fila p { margin: 0; font-size: 0.86rem; color: var(--tinta-2); white-space: pre-line; }
+.ped-calibre-editor { border: 1px solid rgba(183, 28, 28, 0.35); border-radius: 10px; padding: 12px; margin: 0 0 10px; background: #fffafa; }
+.ped-calibre-editor textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--color-border, #e5e7eb); border-radius: 4px; font: inherit; font-size: 1rem; resize: vertical; }
+.ped-calibres-panel { display: flex; flex-direction: column; gap: 8px; }
+.ped-calibres-panel-titulo { font-size: 0.75rem; color: var(--tinta-3); }
 #form-pedido textarea {
     width: 100%; box-sizing: border-box; min-height: 96px; padding: 12px; border: 1px solid var(--color-border, #e5e7eb);
     border-radius: 4px; font: inherit; font-size: 1rem; resize: vertical; outline: none;
@@ -765,6 +777,10 @@ body[data-vista="view-menu-principal"] #header-title { visibility: hidden; }
 .seg-fila-barra span { display: block; height: 100%; background: #6b7280; border-radius: 999px; }
 .seg-fila-valor { color: var(--tinta); font-weight: 600; white-space: nowrap; }
 .seg-fila-valor small { color: var(--tinta-3); font-weight: 400; margin-left: 4px; }
+.seg-fila-proy { grid-column: 2 / -1; margin-top: -2px; font-size: 0.76rem; color: var(--tinta-3); text-align: right; }
+.seg-no-pedido { display: inline-block; font-size: 0.66rem; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: #fef3c7; color: #92400e; vertical-align: middle; }
+.seg-nota-proy { margin: 8px 0 0; }
+.seg-agregar-calibre { margin: 0; }
 .seg-tabla td, .seg-tabla th { font-size: 0.85rem; }
 .seg-detalle { color: var(--tinta-3); }
 .seg-obs td { font-size: 0.8rem !important; color: var(--tinta-3); padding-top: 0 !important; }
@@ -779,6 +795,7 @@ body[data-vista="view-menu-principal"] #header-title { visibility: hidden; }
 @media (max-width: 480px) {
     .seg-fila { grid-template-columns: 80px 1fr; }
     .seg-fila-valor { grid-column: 1 / -1; }
+    .seg-fila-proy { grid-column: 1 / -1; text-align: left; }
 }
 
 /* -----------------------------------------------------------------------------

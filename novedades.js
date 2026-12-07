@@ -14,6 +14,20 @@
 
 const NOVEDADES = [
     {
+        id: 41,
+        version: 'v41',
+        fecha: '2026-12-07',
+        titulo: 'Pedido de Proceso y Seguimiento: calibres con TD máx. y estimado al terminar',
+        importante: true,
+        items: [
+            'En el pedido, cada calibre se agrega con "+ Agregar calibre" y lleva su TD máx. y una observación particular. El PDF los muestra en una tabla.',
+            'Si un control de calidad del proceso da más daño que el TD máx. pedido para ese calibre, el pedido y la carpeta del proceso lo avisan.',
+            'En la carga parcial podés sumar un calibre que no estaba en el pedido; en el seguimiento queda marcado "no pedido".',
+            'El % de cada calibre y de cada descarte ahora es sobre todo lo procesado (producto terminado + descartes): sumados dan 100 %. Antes el de los calibres daba de más.',
+            'Desde el 20 % de avance, cada calibre y descarte muestra cuántos kg daría al terminar si el proceso sigue saliendo igual.'
+        ]
+    },
+    {
         id: 40,
         version: 'v40',
         fecha: '2026-12-02',

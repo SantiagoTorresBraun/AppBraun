@@ -27,7 +27,11 @@ var COLS_PEDIDO = ["Id_Pedido", "Fecha", "Grano",
   "Calibres", "Calidad", "Observaciones",
   "usuario_registro", "Fecha_Registro", "Correo", "Estado_Correo",
   // 27/11/2026: el cierre del proceso ("Finalizado" o vacío = en curso)
-  "Estado_Proceso", "Fecha_Finalizado"];
+  "Estado_Proceso", "Fecha_Finalizado",
+  // 07/12/2026: cada calibre con su TD máx. y su observación, como JSON
+  // [{"Calibre":"9mm","TD_Max":"7","Obs":"..."}]. "Calibres" se sigue
+  // llenando ("9mm, 8mm") para el seguimiento, el mail y los pedidos viejos.
+  "Calibres_Detalle"];
 
 // SEGUIMIENTO: una fila por carga parcial que manda la planta (kg de producto
 // terminado por calibre + kg de descarte por tipo). Cuelga del pedido por
@@ -119,8 +123,34 @@ function faltanteDelPedido(data) {
   var faltan = Object.keys(CAMPOS_OBLIGATORIOS_PEDIDO).filter(function (c) {
     return !String(data[c] === undefined || data[c] === null ? "" : data[c]).trim();
   });
-  if (!faltan.length) return "";
-  return "Falta " + faltan.map(function (c) { return CAMPOS_OBLIGATORIOS_PEDIDO[c]; }).join(", ") + ".";
+  if (faltan.length) return "Falta " + faltan.map(function (c) { return CAMPOS_OBLIGATORIOS_PEDIDO[c]; }).join(", ") + ".";
+  return problemaCalibresDetalle(data);
+}
+
+// Calibres_Detalle: una lista de {Calibre, TD_Max, Obs}, sin calibres repetidos
+// y con TD máx. entre 0 y 100. Se deja como texto JSON normalizado.
+function problemaCalibresDetalle(data) {
+  var v = data.Calibres_Detalle;
+  if (v === undefined || v === null || v === "") return "";
+  var lista;
+  try { lista = typeof v === "string" ? JSON.parse(v) : v; } catch (e) { return "El detalle de calibres no es válido."; }
+  if (!Array.isArray(lista)) return "El detalle de calibres no es válido.";
+  var vistos = {};
+  var limpia = [];
+  for (var i = 0; i < lista.length; i++) {
+    var c = lista[i] || {};
+    var calibre = String(c.Calibre || "").trim();
+    if (!calibre) return "Hay un calibre sin elegir.";
+    if (vistos[calibre]) return "El calibre " + calibre + " está repetido.";
+    vistos[calibre] = true;
+    var td = String(c.TD_Max === undefined || c.TD_Max === null ? "" : c.TD_Max).trim();
+    if (td !== "" && (!isFinite(Number(td)) || Number(td) < 0 || Number(td) > 100)) {
+      return "El TD máx. de " + calibre + " no es válido.";
+    }
+    limpia.push({ Calibre: calibre, TD_Max: td, Obs: String(c.Obs || "").trim() });
+  }
+  data.Calibres_Detalle = JSON.stringify(limpia);
+  return "";
 }
 
 // Busca otro pedido del mismo proceso (mismo contrato, proceso y grano).

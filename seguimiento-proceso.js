@@ -15,6 +15,12 @@
 //     avance           = procesados / kg MP del pedido
 //     merma acumulada  = descartes / kg MP del pedido   (% de la masa total)
 //     merma proyectada = descartes / procesados         (se compara con la merma solicitada)
+//     % de cada calibre y de cada descarte = kg / procesados (entre todos suman 100 %)
+//     estimado al terminar = kg / procesados × kg MP    (regla de tres; recién
+//                            desde AVANCE_MINIMO_PROYECCION, antes es adivinar)
+//
+// En la carga se puede sumar un calibre que el pedido no tenía (la planta
+// terminó sacando 7 mm aparte, por ejemplo): queda marcado "no pedido".
 //
 // Con los números del PowerPoint: 66.600 de PT + 15.900 de descartes = 82.500
 // procesados = 45,8 % de 180.000; merma proyectada 19,3 % contra 18 % pedido.
@@ -35,6 +41,9 @@ const TIPOS_DESCARTE = [
     { campo: 'Desc_Prelimpieza', nombre: 'Prelimpieza' },
     { campo: 'Desc_Otros', nombre: 'Otros' }
 ];
+// Por debajo de este avance (%) el estimado al terminar no se muestra: con
+// poco procesado la regla de tres no es confiable.
+const AVANCE_MINIMO_PROYECCION = 20;
 
 // -----------------------------------------------------------------------------
 // 1. CARGA DE DATOS
@@ -112,12 +121,21 @@ function resumenSeguimiento(pedido) {
     const mermaPedida = pedido.Merma_Solicitada === '' || pedido.Merma_Solicitada === undefined
         ? null : numeroCarga(pedido.Merma_Solicitada);
     const proyectada = procesados > 0 ? (desc / procesados) * 100 : null;
+    const avance = kgMP > 0 ? (procesados / kgMP) * 100 : null;
+    const finalizado = String(pedido.Estado_Proceso || '') === 'Finalizado';
+    // Un calibre que no está en el pedido y quedó en 0 (lo borraron de las cargas) no se muestra
+    const calibresPedidos = calibresDelPedidoSeguimiento(pedido);
+    Object.keys(ptPorCalibre).forEach(k => {
+        if (!calibresPedidos.includes(k) && !ptPorCalibre[k]) delete ptPorCalibre[k];
+    });
+    // Estimado al terminar: solo en curso, con avance suficiente y sin haber pasado el total
+    const proyectable = !finalizado && avance !== null && avance >= AVANCE_MINIMO_PROYECCION && avance < 100;
     return {
-        cargas, ptPorCalibre, descartes, pt, desc, procesados, kgMP, mermaPedida, proyectada,
-        avance: kgMP > 0 ? (procesados / kgMP) * 100 : null,
+        cargas, ptPorCalibre, descartes, pt, desc, procesados, kgMP, mermaPedida, proyectada, avance, finalizado,
+        calibresPedidos, proyectable,
+        alTerminar: kg => proyectable ? (kg / procesados) * kgMP : null,
         mermaAcumulada: kgMP > 0 ? (desc / kgMP) * 100 : null,
-        diferencia: (proyectada !== null && mermaPedida !== null) ? proyectada - mermaPedida : null,
-        finalizado: String(pedido.Estado_Proceso || '') === 'Finalizado'
+        diferencia: (proyectada !== null && mermaPedida !== null) ? proyectada - mermaPedida : null
     };
 }
 
@@ -167,17 +185,27 @@ function pintarSeguimientoProceso(caja, pedido) {
                 : `<span class="seg-estado seg-estado-bien"><i class="fas fa-circle-check"></i> ${r.diferencia === 0 ? 'Igual a lo pedido' : '−' + pp + ', dentro de lo pedido'}</span>`;
         }
 
-        const filaBarra = (nombre, kg, total) => {
-            const pct = total > 0 ? (kg / total) * 100 : 0;
+        // Todo sobre lo procesado (PT + descartes): calibres y descartes juntos suman 100 %.
+        const filaBarra = (nombre, kg, noPedido) => {
+            const pct = r.procesados > 0 ? (kg / r.procesados) * 100 : 0;
+            const alTerminar = kg > 0 ? r.alTerminar(kg) : null;
             return `
                 <div class="seg-fila">
-                    <span class="seg-fila-nombre">${escapeHtml(nombre)}</span>
+                    <span class="seg-fila-nombre">${escapeHtml(nombre)}${noPedido ? ' <span class="seg-no-pedido">no pedido</span>' : ''}</span>
                     <span class="seg-fila-barra" aria-hidden="true"><span style="width:${pct.toFixed(1)}%"></span></span>
                     <span class="seg-fila-valor">${kgTexto(kg)} <small>${formatNumeroAR(pct, 1)} %</small></span>
+                    ${alTerminar !== null ? `<span class="seg-fila-proy">≈ ${kgTexto(alTerminar)} al terminar</span>` : ''}
                 </div>`;
         };
-        const filasPT = Object.keys(r.ptPorCalibre).map(c => filaBarra(c, r.ptPorCalibre[c], r.pt)).join('');
-        const filasDesc = TIPOS_DESCARTE.map(t => filaBarra(t.nombre, r.descartes[t.campo], r.desc)).join('');
+        const filasPT = Object.keys(r.ptPorCalibre)
+            .map(c => filaBarra(c, r.ptPorCalibre[c], c !== 'PT' && !r.calibresPedidos.includes(c))).join('');
+        const filasDesc = TIPOS_DESCARTE.map(t => filaBarra(t.nombre, r.descartes[t.campo], false)).join('');
+        let notaProyeccion = '';
+        if (r.proyectable) {
+            notaProyeccion = `<p class="seg-sub seg-nota-proy">≈ al terminar: lo que daría sobre los ${kgTexto(r.kgMP)} del pedido si el proceso sigue saliendo como hasta ahora. Es un estimado.</p>`;
+        } else if (!r.finalizado && r.avance !== null && r.avance < AVANCE_MINIMO_PROYECCION) {
+            notaProyeccion = `<p class="seg-sub seg-nota-proy">El estimado al terminar aparece desde el ${AVANCE_MINIMO_PROYECCION} % de avance; antes hay muy poco procesado para proyectar.</p>`;
+        }
 
         const filasTabla = r.cargas.slice().reverse().map(c => {
             const cal = calibresDeCarga(c);
@@ -244,6 +272,7 @@ function pintarSeguimientoProceso(caja, pedido) {
                     ${filasDesc}
                 </div>
             </div>
+            ${notaProyeccion}
 
             <h5 class="seg-titulo-tabla">Cargas parciales (${r.cargas.length})</h5>
             <div class="table-responsive">
@@ -280,12 +309,15 @@ function pintarSeguimientoProceso(caja, pedido) {
 function formularioCargaHtml(pedido) {
     const c = cargaEnEdicion;
     const cal = c ? calibresDeCarga(c) : {};
-    const calibres = calibresDelPedidoSeguimiento(pedido);
+    const pedidos = calibresDelPedidoSeguimiento(pedido);
+    const calibres = pedidos.slice();
     Object.keys(cal).forEach(k => { if (!calibres.includes(k)) calibres.push(k); });
     const valor = v => (v === undefined || v === null || v === '' || numeroCarga(v) === 0) ? '' : valorPlanoParaEditar(v);
     const campoKg = (id, etiqueta, v) => `
         <div class="form-group"><label for="${id}">${escapeHtml(etiqueta)}</label>
             <input type="text" inputmode="decimal" class="campo-numero-ar seg-kg" id="${id}" value="${escapeHtml(valor(v))}" placeholder="0"></div>`;
+    // Calibres del grano que la carga todavía no tiene: se pueden sumar aunque no estén en el pedido
+    const extras = calibresDelGranoSeguimiento().filter(k => !calibres.includes(k));
 
     return `
         <form class="seg-form" onsubmit="guardarCargaDesdeFormulario(event, ${argJs(pedido.Id_Pedido)})">
@@ -295,9 +327,17 @@ function formularioCargaHtml(pedido) {
                     <input type="date" id="seg-fecha" value="${escapeHtml(c ? c.Fecha : hoyLocalISO())}" required></div>
             </div>
             <span class="seg-form-sub">Producto terminado (kg)</span>
-            <div class="seg-form-grilla">
-                ${calibres.map((k, i) => campoKg('seg-pt-' + i, k === 'PT' ? 'PT' : 'PT ' + k, cal[k])).join('')}
+            <div class="seg-form-grilla" id="seg-pt-grilla">
+                ${calibres.map((k, i) => campoKg('seg-pt-' + i, etiquetaPTCarga(k, pedidos), cal[k])).join('')}
             </div>
+            ${extras.length ? `
+            <div class="form-group seg-agregar-calibre">
+                <label for="seg-calibre-extra">¿Salió un calibre que no estaba en el pedido?</label>
+                <select id="seg-calibre-extra" onchange="agregarCalibreCarga(this, ${argJs(pedido.Id_Pedido)})">
+                    <option value="">+ Agregar calibre no pedido</option>
+                    ${extras.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join('')}
+                </select>
+            </div>` : ''}
             <span class="seg-form-sub">Descartes (kg)</span>
             <div class="seg-form-grilla">
                 ${TIPOS_DESCARTE.map(t => campoKg('seg-' + t.campo, t.nombre, c ? c[t.campo] : '')).join('')}
@@ -310,6 +350,37 @@ function formularioCargaHtml(pedido) {
             </div>
             <input type="hidden" id="seg-calibres" value="${escapeHtml(JSON.stringify(calibres))}">
         </form>`;
+}
+
+function calibresDelGranoSeguimiento() {
+    return (typeof calibresDelGranoActual === 'function') ? calibresDelGranoActual() : [];
+}
+
+function etiquetaPTCarga(calibre, pedidos) {
+    if (calibre === 'PT') return 'PT';
+    return 'PT ' + calibre + (pedidos.includes(calibre) ? '' : ' (no pedido)');
+}
+
+// Suma el campo del calibre elegido sin repintar el formulario (lo ya escrito no se pierde).
+function agregarCalibreCarga(select, idPedido) {
+    const calibre = select.value;
+    if (!calibre) return;
+    const oculto = document.getElementById('seg-calibres');
+    const calibres = JSON.parse(oculto.value || '[]');
+    if (!calibres.includes(calibre)) {
+        const i = calibres.length;
+        calibres.push(calibre);
+        oculto.value = JSON.stringify(calibres);
+        const pedido = (typeof pedidosProceso !== 'undefined') ? pedidosProceso.find(p => p.Id_Pedido === idPedido) : null;
+        const pedidos = pedido ? calibresDelPedidoSeguimiento(pedido) : [];
+        document.getElementById('seg-pt-grilla').insertAdjacentHTML('beforeend', `
+            <div class="form-group"><label for="seg-pt-${i}">${escapeHtml(etiquetaPTCarga(calibre, pedidos))}</label>
+                <input type="text" inputmode="decimal" class="campo-numero-ar seg-kg" id="seg-pt-${i}" value="" placeholder="0"></div>`);
+        document.getElementById('seg-pt-' + i).focus();
+    }
+    select.querySelector(`option[value="${CSS.escape(calibre)}"]`)?.remove();
+    select.value = '';
+    if (select.options.length <= 1) select.closest('.seg-agregar-calibre').remove();
 }
 
 function repintarSeguimiento() {
@@ -350,7 +421,13 @@ async function guardarCargaDesdeFormulario(evento, idPedido) {
     if (evento) evento.preventDefault();
     const calibres = JSON.parse(document.getElementById('seg-calibres').value || '[]');
     const ptCalibres = {};
-    calibres.forEach((k, i) => { ptCalibres[k] = parseNumeroAR(document.getElementById('seg-pt-' + i).value); });
+    const pedido = (typeof pedidosProceso !== 'undefined') ? pedidosProceso.find(p => p.Id_Pedido === idPedido) : null;
+    const pedidos = pedido ? calibresDelPedidoSeguimiento(pedido) : [];
+    calibres.forEach((k, i) => {
+        const kg = parseNumeroAR(document.getElementById('seg-pt-' + i).value);
+        // Un calibre no pedido que se agregó y quedó vacío no se guarda
+        if (kg || pedidos.includes(k)) ptCalibres[k] = kg;
+    });
 
     const carga = {
         Id_Carga_Parcial: cargaEnEdicion ? cargaEnEdicion.Id_Carga_Parcial : idCargaNueva,

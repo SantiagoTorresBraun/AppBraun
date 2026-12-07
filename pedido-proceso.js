@@ -29,7 +29,8 @@
 let pedidosProceso = [];                 // los del Sheet (todos los granos)
 let pedidoEnEdicion = null;              // el pedido que se está editando (null = nuevo)
 let pedidoIdNuevo = null;                // id del pedido nuevo: el MISMO en cada reintento
-const pedidoCalibresMarcados = new Set();
+let pedidoCalibres = [];                 // los calibres del formulario: [{Calibre, TD_Max, Obs}]
+let calibrePedidoEnEdicion = null;       // índice del calibre abierto en el editor (-1 = nuevo, null = cerrado)
 const pedidoCalidadMarcada = new Set();
 
 const PEDIDOS_COPIA_LOCAL = 'pedidos_proceso';
@@ -135,13 +136,78 @@ function pedidoDeProceso(contrato, clave) {
     return pedidosDelGranoActual().find(p => contratoDelPedido(p) === contrato && clavePedidoProceso(p) === clave) || null;
 }
 
+// Los calibres del pedido con su TD máx. y su observación. Los pedidos de antes
+// del 07/12/2026 solo tienen "Calibres" en texto: salen sin TD ni observación.
+function calibresDetalleDe(pedido) {
+    if (!pedido) return [];
+    try {
+        const lista = JSON.parse(pedido.Calibres_Detalle || '[]');
+        if (Array.isArray(lista) && lista.length) {
+            return lista.filter(c => c && c.Calibre).map(c => ({
+                Calibre: String(c.Calibre), TD_Max: String(c.TD_Max === undefined || c.TD_Max === null ? '' : c.TD_Max), Obs: String(c.Obs || '')
+            }));
+        }
+    } catch (e) { /* texto roto: se usa la lista simple */ }
+    return listaDesdeTexto(pedido.Calibres).map(c => ({ Calibre: c, TD_Max: '', Obs: '' }));
+}
+
+const tdMaxTexto = td => (td === '' || td === undefined || td === null) ? '' : formatNumeroAR(td, 2) + ' %';
+
+// "9mm (TD máx. 7 %), 8mm": para el mail y los lugares donde va en una línea.
+function textoCalibresPedido(pedido) {
+    return calibresDetalleDe(pedido)
+        .map(c => c.Calibre + (c.TD_Max !== '' ? ' (TD máx. ' + tdMaxTexto(c.TD_Max) + ')' : ''))
+        .join(', ');
+}
+
+// --- Controles de calidad contra el TD máx. de cada calibre ---
+const mismoCalibre = (a, b) => String(a || '').toLowerCase().replace(/\s/g, '') === String(b || '').toLowerCase().replace(/\s/g, '');
+
+// Los controles de Flujo de Masa del proceso (misma regla que las carpetas de calidad.js 9-C).
+function controlesDelProcesoPedido(contrato, clave) {
+    if (typeof historialCalidad === 'undefined' || typeof contratoCalidadDe !== 'function' || typeof claveProcesoCalidad !== 'function') return [];
+    return historialCalidad.filter(i => contratoCalidadDe(i) === contrato && claveProcesoCalidad(i) === clave &&
+        (typeof tipoControlDe !== 'function' || tipoControlDe(i) === 'FLUJO DE MASA'));
+}
+
+// Por calibre con TD máx.: cuántos controles hay y cuáles se pasan.
+function controlesContraTD(calibre, controles) {
+    const delCalibre = controles.filter(i => mismoCalibre(i["Calibre"], calibre.Calibre));
+    if (calibre.TD_Max === '') return { total: delCalibre.length, fuera: [] };
+    const tope = parseNumeroUsuario(calibre.TD_Max);
+    const fuera = delCalibre
+        .filter(i => i["Total de Daños"] !== '' && i["Total de Daños"] !== undefined && parseNumeroUsuario(i["Total de Daños"]) > tope)
+        .sort((a, b) => String(b["Fecha Analisis"] || '').localeCompare(String(a["Fecha Analisis"] || '')));
+    return { total: delCalibre.length, fuera };
+}
+
+function estadoTDHtml(calibre, controles) {
+    if (calibre.TD_Max === '') return '';
+    const r = controlesContraTD(calibre, controles);
+    if (!r.total) return '<span class="seg-sub">Todavía no hay controles de este calibre</span>';
+    if (!r.fuera.length) {
+        return `<span class="seg-estado seg-estado-bien"><i class="fas fa-circle-check"></i> ${r.total === 1 ? 'El control está' : 'Los ' + r.total + ' controles están'} dentro del TD máx.</span>`;
+    }
+    const peor = r.fuera.map(i => formatNumeroAR(parseNumeroUsuario(i["Total de Daños"]), 2) + ' %' +
+        (i["Fecha Analisis"] && typeof fechaCortaCarpetaCalidad === 'function' ? ' el ' + fechaCortaCarpetaCalidad(i["Fecha Analisis"]) : ''));
+    return `<span class="seg-estado seg-estado-mal"><i class="fas fa-triangle-exclamation"></i> ${r.fuera.length} de ${r.total} control${r.total === 1 ? '' : 'es'} pasa${r.fuera.length === 1 ? '' : 'n'} el TD máx.: ${escapeHtml(peor.slice(0, 3).join(', '))}${peor.length > 3 ? '…' : ''}</span>`;
+}
+
+// Cuántos calibres del pedido tienen algún control por encima del TD máx. (para la tarjeta del proceso).
+function calibresFueraDeTD(pedido, contrato, clave) {
+    const controles = controlesDelProcesoPedido(contrato, clave);
+    return calibresDetalleDe(pedido).filter(c => controlesContraTD(c, controles).fuera.length).length;
+}
+
 // Etiqueta de la tarjeta del proceso: "Pedido enviado", "Pedido sin enviar" o "Sin pedido".
 function etiquetaPedidoProcesoHtml(pedido) {
     if (!pedido) return '<span class="ped-etiqueta ped-etiqueta-sin">Sin pedido</span>';
     const enviado = typeof estadoCorreoDeItem === 'function' && estadoCorreoDeItem(pedido) === 'enviado';
-    return enviado
+    const fueraTD = calibresFueraDeTD(pedido, contratoDelPedido(pedido), clavePedidoProceso(pedido));
+    return (enviado
         ? '<span class="ped-etiqueta ped-etiqueta-enviado">Pedido enviado</span>'
-        : '<span class="ped-etiqueta ped-etiqueta-pendiente">Pedido sin enviar</span>';
+        : '<span class="ped-etiqueta ped-etiqueta-pendiente">Pedido sin enviar</span>') +
+        (fueraTD ? ' <span class="ped-etiqueta ped-etiqueta-alerta" title="Hay controles con más daño que el TD máx. pedido"><i class="fas fa-triangle-exclamation"></i> TD fuera de lo pedido</span>' : '');
 }
 
 // -----------------------------------------------------------------------------
@@ -166,6 +232,18 @@ function pintarPanelProcesoPedido(clave) {
         const kg = pedido.Kg_MP ? formatNumeroAR(pedido.Kg_MP, 0) + ' kg' : '';
         const merma = pedido.Merma_Solicitada ? formatNumeroAR(pedido.Merma_Solicitada, 2) + ' %' : '';
         const enviado = typeof estadoCorreoDeItem === 'function' && estadoCorreoDeItem(pedido) === 'enviado';
+        const controles = controlesDelProcesoPedido(contrato, clave);
+        const calibres = calibresDetalleDe(pedido);
+        const bloqueCalibres = calibres.length ? `
+            <div class="ped-calibres-panel">
+                <span class="ped-calibres-panel-titulo">Calibres solicitados</span>
+                ${calibres.map(c => `
+                    <div class="ped-calibre-fila">
+                        <div class="ped-calibre-cab"><b>${escapeHtml(c.Calibre)}</b>${c.TD_Max !== '' ? `<span>TD máx. ${escapeHtml(tdMaxTexto(c.TD_Max))}</span>` : ''}</div>
+                        ${c.Obs ? `<p>${escapeHtml(c.Obs)}</p>` : ''}
+                        ${estadoTDHtml(c, controles)}
+                    </div>`).join('')}
+            </div>` : '';
         bloquePedido = `
             <div class="ped-panel-cab">
                 <span class="ped-panel-titulo"><i class="fas fa-file-signature"></i> Pedido de proceso</span>
@@ -175,12 +253,12 @@ function pintarPanelProcesoPedido(clave) {
                 ${dato('Planta', pedido.Planta)}
                 ${dato('Kg MP a procesar', kg)}
                 ${dato('Merma solicitada', merma)}
-                ${dato('Calibres', pedido.Calibres)}
                 ${dato('Calidad', pedido.Calidad)}
                 ${dato('Contrato de producción', pedido.Contrato_Produccion)}
                 ${dato('Contrato comercial', pedido.Contrato_Comercial)}
                 ${dato('Fecha del pedido', pedido.Fecha)}
             </div>
+            ${bloqueCalibres}
             ${pedido.Observaciones ? `<p class="ped-observaciones">${escapeHtml(pedido.Observaciones)}</p>` : ''}
             ${pedido.Estado_Correo ? `<p class="ped-estado-correo"><i class="fas fa-envelope"></i> ${escapeHtml(pedido.Estado_Correo)}</p>` : ''}
             <div class="ped-acciones">
@@ -237,19 +315,84 @@ function listaDesdeTexto(texto) {
 function pintarChipsPedido() {
     const chip = (grupo, valor, marcado) =>
         `<button type="button" class="ped-chip${marcado ? ' activo' : ''}" aria-pressed="${marcado ? 'true' : 'false'}" onclick="alternarChipPedido(${argJs(grupo)}, ${argJs(valor)})">${escapeHtml(valor)}</button>`;
-    // Un calibre guardado que ya no está en la lista del grano se muestra igual, para no perderlo al editar.
-    const calibres = calibresDelGranoActual();
-    pedidoCalibresMarcados.forEach(c => { if (!calibres.includes(c)) calibres.push(c); });
     const calidad = PEDIDO_PARAMETROS_CALIDAD.slice();
     pedidoCalidadMarcada.forEach(c => { if (!calidad.includes(c)) calidad.push(c); });
-    document.getElementById('ped-calibres').innerHTML = calibres.map(c => chip('calibre', c, pedidoCalibresMarcados.has(c))).join('');
     document.getElementById('ped-calidad').innerHTML = calidad.map(c => chip('calidad', c, pedidoCalidadMarcada.has(c))).join('');
 }
 
 function alternarChipPedido(grupo, valor) {
-    const conjunto = grupo === 'calibre' ? pedidoCalibresMarcados : pedidoCalidadMarcada;
-    if (conjunto.has(valor)) conjunto.delete(valor); else conjunto.add(valor);
+    if (pedidoCalidadMarcada.has(valor)) pedidoCalidadMarcada.delete(valor); else pedidoCalidadMarcada.add(valor);
     pintarChipsPedido();
+}
+
+// --- Calibres solicitados: cada uno con su TD máx. y su observación ---
+// "+ Agregar calibre" abre el editor; cada calibre queda como tarjeta que se
+// puede editar o quitar. Un calibre no se repite en el mismo pedido.
+function pintarCalibresPedido() {
+    const caja = document.getElementById('ped-calibres');
+    caja.innerHTML = pedidoCalibres.length ? pedidoCalibres.map((c, i) => `
+        <div class="ped-calibre-tarjeta">
+            <div class="ped-calibre-cab">
+                <b>${escapeHtml(c.Calibre)}</b>
+                <span>${c.TD_Max !== '' ? 'TD máx. ' + escapeHtml(tdMaxTexto(c.TD_Max)) : 'Sin TD máx.'}</span>
+                <span class="ped-calibre-botones">
+                    <button type="button" class="btn-table-action" onclick="abrirEditorCalibrePedido(${i})" title="Editar calibre" aria-label="Editar ${escapeHtml(c.Calibre)}"><i class="fas fa-pen"></i></button>
+                    <button type="button" class="btn-table-action" onclick="quitarCalibrePedido(${i})" title="Quitar calibre" aria-label="Quitar ${escapeHtml(c.Calibre)}"><i class="fas fa-xmark"></i></button>
+                </span>
+            </div>
+            ${c.Obs ? `<p>${escapeHtml(c.Obs)}</p>` : ''}
+        </div>`).join('') : '<p class="ped-vacio">Todavía no agregaste calibres.</p>';
+    const abierto = calibrePedidoEnEdicion !== null;
+    document.getElementById('ped-calibre-editor').classList.toggle('hidden', !abierto);
+    document.getElementById('btn-agregar-calibre-pedido').classList.toggle('hidden', abierto);
+}
+
+// indice: el calibre a editar, o -1 para uno nuevo.
+function abrirEditorCalibrePedido(indice) {
+    const actual = indice >= 0 ? pedidoCalibres[indice] : null;
+    // En la lista: los del grano que todavía no están en el pedido (más el que se edita)
+    const usados = pedidoCalibres.filter((_, i) => i !== indice).map(c => c.Calibre);
+    const opciones = calibresDelGranoActual().filter(c => !usados.includes(c));
+    if (actual && !opciones.includes(actual.Calibre)) opciones.push(actual.Calibre);
+    if (!opciones.length) { alert('Ya están todos los calibres en el pedido.'); return; }
+    const select = document.getElementById('ped-cal-calibre');
+    select.innerHTML = '<option value="">Elegí el calibre</option>' +
+        opciones.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    select.value = actual ? actual.Calibre : '';
+    ponerCampoPedido('ped-cal-td', actual && actual.TD_Max !== '' ? valorPlanoParaEditar(actual.TD_Max) : '');
+    ponerCampoPedido('ped-cal-obs', actual ? actual.Obs : '');
+    calibrePedidoEnEdicion = indice;
+    pintarCalibresPedido();
+    select.focus();
+}
+
+function cerrarEditorCalibrePedido() {
+    calibrePedidoEnEdicion = null;
+    pintarCalibresPedido();
+}
+
+function confirmarCalibrePedido() {
+    const calibre = valorCampoPedido('ped-cal-calibre');
+    const tdTexto = valorCampoPedido('ped-cal-td');
+    if (!calibre) { alert('Elegí el calibre.'); return; }
+    const td = tdTexto ? parseNumeroUsuario(tdTexto) : null;
+    if (td !== null && (!isFinite(td) || td < 0 || td > 100)) { alert('El TD máx. tiene que ser un porcentaje entre 0 y 100.'); return; }
+    const nuevo = { Calibre: calibre, TD_Max: td === null ? '' : String(td), Obs: valorCampoPedido('ped-cal-obs') };
+    if (calibrePedidoEnEdicion >= 0) pedidoCalibres[calibrePedidoEnEdicion] = nuevo;
+    else pedidoCalibres.push(nuevo);
+    // Siempre en el orden de la lista del grano (10, 9, 8, 7 mm)
+    const orden = calibresDelGranoActual();
+    pedidoCalibres.sort((a, b) => {
+        const ia = orden.indexOf(a.Calibre), ib = orden.indexOf(b.Calibre);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+    cerrarEditorCalibrePedido();
+}
+
+function quitarCalibrePedido(indice) {
+    pedidoCalibres.splice(indice, 1);
+    if (calibrePedidoEnEdicion !== null) calibrePedidoEnEdicion = null;
+    pintarCalibresPedido();
 }
 
 // Sin argumentos: pedido nuevo, con el contrato (y el proceso) de la carpeta abierta.
@@ -287,12 +430,11 @@ function abrirFormularioPedido(pedido) {
         poblarSelect(document.getElementById('ped-planta'), 'plantaCalidad', pedido ? pedido.Planta : '');
     }
 
-    pedidoCalibresMarcados.clear();
+    pedidoCalibres = pedido ? calibresDetalleDe(pedido) : [];
+    calibrePedidoEnEdicion = null;
     pedidoCalidadMarcada.clear();
-    if (pedido) {
-        listaDesdeTexto(pedido.Calibres).forEach(c => pedidoCalibresMarcados.add(c));
-        listaDesdeTexto(pedido.Calidad).forEach(c => pedidoCalidadMarcada.add(c));
-    }
+    if (pedido) listaDesdeTexto(pedido.Calidad).forEach(c => pedidoCalidadMarcada.add(c));
+    pintarCalibresPedido();
     pintarChipsPedido();
 
     document.getElementById('lbl-titulo-pedido').textContent = pedido
@@ -323,15 +465,6 @@ function editarPedido(idPedido) {
     if (pedido) abrirFormularioPedido(pedido);
 }
 
-// Los calibres en el orden de la lista del grano (no en el orden en que se tocaron).
-function calibresMarcadosEnOrden() {
-    const orden = calibresDelGranoActual();
-    return Array.from(pedidoCalibresMarcados).sort((a, b) => {
-        const ia = orden.indexOf(a), ib = orden.indexOf(b);
-        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-    });
-}
-
 function calidadMarcadaEnOrden() {
     return Array.from(pedidoCalidadMarcada).sort((a, b) => {
         const ia = PEDIDO_PARAMETROS_CALIDAD.indexOf(a), ib = PEDIDO_PARAMETROS_CALIDAD.indexOf(b);
@@ -341,6 +474,10 @@ function calidadMarcadaEnOrden() {
 
 async function guardarPedidoDesdeFormulario(evento) {
     if (evento) evento.preventDefault();
+    if (calibrePedidoEnEdicion !== null) {
+        alert('Terminá de cargar el calibre que tenés abierto ("Listo" o "Cancelar") antes de guardar el pedido.');
+        return;
+    }
 
     const kg = parseNumeroAR(valorCampoPedido('ped-kg'));
     const mermaTexto = valorCampoPedido('ped-merma');
@@ -355,7 +492,8 @@ async function guardarPedidoDesdeFormulario(evento) {
         Planta: valorCampoPedido('ped-planta'),
         Kg_MP: kg > 0 ? String(kg) : '',
         Merma_Solicitada: mermaTexto ? String(parseNumeroUsuario(mermaTexto)) : '',
-        Calibres: calibresMarcadosEnOrden().join(', '),
+        Calibres: pedidoCalibres.map(c => c.Calibre).join(', '),
+        Calibres_Detalle: JSON.stringify(pedidoCalibres),
         Calidad: calidadMarcadaEnOrden().join(', '),
         Observaciones: valorCampoPedido('ped-observaciones'),
         usuario_registro: (typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''
@@ -539,9 +677,43 @@ function generarPDFPedido(pedidoOId, modo) {
         titulo('Qué se pide');
         fila('Kg de MP a procesar', pedido.Kg_MP ? formatNumeroAR(pedido.Kg_MP, 0) + ' kg' : '-');
         fila('Merma solicitada', pedido.Merma_Solicitada ? formatNumeroAR(pedido.Merma_Solicitada, 2) + ' %' : '-');
-        fila('Calibres a seleccionar', pedido.Calibres);
         fila('Calidad', pedido.Calidad);
         y += 3;
+
+        // Calibres: tabla Calibre | TD máx. | Observaciones particulares
+        const calibres = calibresDetalleDe(pedido);
+        if (calibres.length) {
+            titulo('Calibres solicitados');
+            const COL_TD = X + 30, COL_OBS = X + 62;
+            doc.setTextColor(...GRIS);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9.5);
+            doc.text('Calibre', X, y);
+            doc.text('TD máx.', COL_TD, y);
+            doc.text('Observaciones particulares', COL_OBS, y);
+            y += 3;
+            doc.setDrawColor(200, 200, 200);
+            doc.setLineWidth(0.2);
+            doc.line(X, y, X + ANCHO, y);
+            y += 6;
+            calibres.forEach(c => {
+                const obs = doc.splitTextToSize(c.Obs || '-', ANCHO - (COL_OBS - X));
+                const alto = 5.5 * obs.length;
+                if (y + alto > 270) { doc.addPage(); y = 20; }
+                doc.setTextColor(...GRIS);
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(10.5);
+                doc.text(c.Calibre, X, y);
+                doc.setFont('helvetica', 'normal');
+                doc.text(c.TD_Max !== '' ? tdMaxTexto(c.TD_Max) : '-', COL_TD, y);
+                doc.setFontSize(10);
+                doc.text(obs, COL_OBS, y);
+                y += alto + 1.5;
+                doc.line(X, y, X + ANCHO, y);
+                y += 6;
+            });
+            y += 2;
+        }
 
         titulo('Observaciones');
         doc.setTextColor(...GRIS);

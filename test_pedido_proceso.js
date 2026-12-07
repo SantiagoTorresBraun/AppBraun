@@ -168,6 +168,25 @@ console.log('\nFórmulas');
 guardarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-7', N_Proceso: 'GI-300', Observaciones: '=IMPORTXML("x")' }));
 ok(!String(filaComoObjeto(hoja().filas.length - 1).Observaciones).startsWith('='), 'un texto con = no queda como fórmula');
 
+console.log('\nCalibres con TD máx. y observación (07/12/2026)');
+const DETALLE = [{ Calibre: '9mm', TD_Max: '7', Obs: '50.000 kg en bolsa blanca' }, { Calibre: '8mm', TD_Max: '', Obs: '' }];
+ok(r(guardarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-8', N_Proceso: 'GI-400', Calibres_Detalle: JSON.stringify(DETALLE) }))).status === 'success',
+  'guarda un pedido con detalle de calibres');
+const conDetalle = r(leerPedidosProceso()).find(p => p.Id_Pedido === 'PED-8');
+ok(JSON.parse(conDetalle.Calibres_Detalle)[0].TD_Max === '7' && JSON.parse(conDetalle.Calibres_Detalle)[0].Obs === '50.000 kg en bolsa blanca',
+  'el detalle vuelve igual al leerlo');
+ok(hoja().filas[0][hoja().filas[0].length - 1] === 'Calibres_Detalle', 'Calibres_Detalle es la última columna (no corre las demás)');
+const repetidoCal = r(guardarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-9', N_Proceso: 'GI-401',
+  Calibres_Detalle: JSON.stringify([{ Calibre: '9mm' }, { Calibre: '9mm' }]) })));
+ok(repetidoCal.status === 'error' && /repetido/.test(repetidoCal.message), 'un calibre repetido se rechaza');
+const tdMal = r(guardarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-10', N_Proceso: 'GI-402',
+  Calibres_Detalle: JSON.stringify([{ Calibre: '9mm', TD_Max: '150' }]) })));
+ok(tdMal.status === 'error' && /TD/.test(tdMal.message), 'un TD máx. de 150 % se rechaza');
+ok(r(guardarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-11', N_Proceso: 'GI-403', Calibres_Detalle: 'no es json' }))).status === 'error',
+  'un detalle roto se rechaza');
+ok(r(actualizarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-8', N_Proceso: 'GI-400',
+  Calibres_Detalle: JSON.stringify([{ Calibre: '9mm' }, { Calibre: '9mm' }]) }))).status === 'error', 'editar también valida el detalle');
+
 // ============================================================================
 console.log('\nSeguimiento: guardar cargas parciales');
 const CARGA = {

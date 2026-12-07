@@ -285,7 +285,7 @@ const REPORTES_CORREO = {
             const kg = (typeof formatNumeroAR === 'function') ? formatNumeroAR(item.Kg_MP || 0, 0) : (item.Kg_MP || '');
             return 'Les enviamos el pedido de proceso ' + (item.N_Proceso || '') + ' del contrato ' + (item.Contrato_FM || '')
                  + ': ' + kg + ' kg de ' + grano
-                 + (item.Calibres ? ', calibres ' + item.Calibres : '')
+                 + (item.Calibres ? ', calibres ' + ((typeof textoCalibresPedido === 'function') ? textoCalibresPedido(item) : item.Calibres) : '')
                  + (item.Merma_Solicitada ? ', merma solicitada ' + ((typeof formatNumeroAR === 'function') ? formatNumeroAR(item.Merma_Solicitada, 2) : item.Merma_Solicitada) + ' %' : '') + '.\n'
                  + 'El detalle está en el PDF adjunto.';
         },
@@ -302,7 +302,7 @@ const REPORTES_CORREO = {
                 ['Contrato comercial', item.Contrato_Comercial],
                 ['Kg de materia prima a procesar', kg],
                 ['Merma solicitada', item.Merma_Solicitada ? ((typeof formatNumeroAR === 'function') ? formatNumeroAR(item.Merma_Solicitada, 2) : item.Merma_Solicitada) + ' %' : ''],
-                ['Calibres a seleccionar', item.Calibres],
+                ['Calibres a seleccionar', (typeof textoCalibresPedido === 'function') ? textoCalibresPedido(item) : item.Calibres],
                 ['Calidad', item.Calidad],
                 ['Observaciones', item.Observaciones]
             ];

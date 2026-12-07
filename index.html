@@ -990,8 +990,23 @@
                         <div class="form-group"><label for="ped-merma">Merma solicitada (%)</label><input type="text" inputmode="decimal" class="campo-numero-ar" id="ped-merma" placeholder="Ej. 18"></div>
                     </div>
 
-                    <h3><i class="fas fa-ruler-horizontal"></i> Calibres a seleccionar</h3>
-                    <div id="ped-calibres" class="ped-chips" role="group" aria-label="Calibres a seleccionar"></div>
+                    <h3><i class="fas fa-ruler-horizontal"></i> Calibres solicitados</h3>
+                    <div id="ped-calibres" class="ped-calibres-form" aria-live="polite"></div>
+                    <div id="ped-calibre-editor" class="ped-calibre-editor hidden">
+                        <div class="form-group-row">
+                            <div class="form-group"><label for="ped-cal-calibre">Calibre *</label><select id="ped-cal-calibre"></select></div>
+                            <div class="form-group"><label for="ped-cal-td">TD máx. (%)</label><input type="text" inputmode="decimal" id="ped-cal-td" placeholder="Ej. 6" onkeydown="if (event.key === 'Enter') { event.preventDefault(); confirmarCalibrePedido(); }"></div>
+                        </div>
+                        <div class="form-group">
+                            <label for="ped-cal-obs">Observación particular</label>
+                            <textarea id="ped-cal-obs" rows="2" placeholder="Ej. 50.000 kg en bolsa blanca de 25 kg; el resto en bolsa de color"></textarea>
+                        </div>
+                        <div class="ped-acciones">
+                            <button type="button" class="ped-boton ped-boton-principal" onclick="confirmarCalibrePedido()"><i class="fas fa-check"></i> Listo</button>
+                            <button type="button" class="ped-boton" onclick="cerrarEditorCalibrePedido()">Cancelar</button>
+                        </div>
+                    </div>
+                    <button type="button" id="btn-agregar-calibre-pedido" class="ped-boton" onclick="abrirEditorCalibrePedido(-1)"><i class="fas fa-plus"></i> Agregar calibre</button>
 
                     <h3><i class="fas fa-microscope"></i> Calidad</h3>
                     <div id="ped-calidad" class="ped-chips" role="group" aria-label="Parámetros de calidad"></div>
