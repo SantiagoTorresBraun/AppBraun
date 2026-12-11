@@ -593,14 +593,15 @@ function aplicarModoTarjetaProducto(card) {
 }
 
 // --- Tarjeta de CONTRATO según el tipo de carga ---
-// El control de MP se hace al recibir, así que los kilos de descarga y la
-// diferencia no aplican; en su lugar se anota una observación sobre la CP.
+// En MP cada carta de porte es un camión distinto, así que la patente va acá
+// y no arriba (en PT hay un solo camión por control y la patente queda en el
+// bloque del chofer). Los kilos de descarga y la diferencia se cargan igual
+// que en PT: Lucas confirmó (12/2026) que en MP también se controla lo que
+// llegó a destino contra la carta de porte.
 function aplicarModoTarjetaContrato(card) {
     const esMP = esCargaMP();
-    const grupoDescarga = card.querySelector('.grupo-kgdescarga');
-    const grupoDiferencia = card.querySelector('.grupo-diferencia');
-    if (grupoDescarga) grupoDescarga.classList.toggle('hidden', esMP);
-    if (grupoDiferencia) grupoDiferencia.classList.toggle('hidden', esMP);
+    const grupoPatente = card.querySelector('.grupo-patente-cp');
+    if (grupoPatente) grupoPatente.classList.toggle('hidden', !esMP);
 }
 
 function abrirModuloCarga(tipo) {
@@ -928,6 +929,7 @@ function resumenDeTarjeta(card) {
         ? [valorDeCampo(card, 'producto'), valorDeCampo(card, 'calibre'),
            lote ? 'Lote ' + lote : '', totalKg ? totalKg + ' kg' : '']
         : [valorDeCampo(card, 'contrato_com'), cartaPorte ? 'CP ' + cartaPorte : '',
+           esCargaMP() ? valorDeCampo(card, 'patente_chasis').toUpperCase() : '',
            valorDeCampo(card, 'destino')];
 
     return partes.filter(Boolean).join(' · ') || 'Sin completar';
@@ -1233,6 +1235,7 @@ document.getElementById('filter-cont-search').addEventListener('input',
     (typeof rebotar === 'function') ? rebotar(function () { renderizarTablaContratos(); }) : renderizarTablaContratos);
 document.getElementById('filter-cont-fecha-desde').addEventListener('change', renderizarTablaContratos);
 document.getElementById('filter-cont-fecha-hasta').addEventListener('change', renderizarTablaContratos);
+document.getElementById('filter-cont-tipo').addEventListener('change', renderizarTablaContratos);
 
 async function renderizarTablaContratos() {
     const tbody = document.getElementById('tabla-contratos-body');
@@ -1243,6 +1246,7 @@ async function renderizarTablaContratos() {
     const txt = (document.getElementById('filter-cont-search').value || '').toLowerCase();
     const fechaDesde = document.getElementById('filter-cont-fecha-desde').value;
     const fechaHasta = document.getElementById('filter-cont-fecha-hasta').value;
+    const tipo = document.getElementById('filter-cont-tipo').value;
 
     // Misma combinación de fuentes que el historial: locales pendientes + sincronizados con Sheets
     const registrosLocales = await obtenerRegistrosLocales();
@@ -1266,9 +1270,12 @@ async function renderizarTablaContratos() {
                 id_carga: registro.Id_Carga || '',
                 pendiente: !!registro._pendienteSync,
                 fecha: registro.Fecha || '-',
+                tipo: registro.Tipo_Carga || 'PT',
                 contrato_com: c.contrato_com || '-',
                 contrato_cli: c.contrato_cli || '-',
                 carta_porte: c.carta_porte || '-',
+                // En MP la patente va por carta de porte; en PT es la del control.
+                patente: c.patente_chasis || registro.Patente_Chasis || '-',
                 kg_cp: parseFloat(c.kg_cp) || 0,
                 kg_descarga: parseFloat(c.kg_descarga) || 0,
                 observaciones: registro.Indicaciones_Descarga || '-',
@@ -1281,8 +1288,9 @@ async function renderizarTablaContratos() {
     const filtradas = filas.filter(f => {
         if (fechaDesde && f.fecha && f.fecha < fechaDesde) return false;
         if (fechaHasta && f.fecha && f.fecha > fechaHasta) return false;
+        if (tipo && f.tipo !== tipo) return false;
         if (txt) {
-            const textoFila = `${f.contrato_com} ${f.contrato_cli} ${f.carta_porte} ${f.observaciones}`.toLowerCase();
+            const textoFila = `${f.contrato_com} ${f.contrato_cli} ${f.carta_porte} ${f.patente} ${f.observaciones}`.toLowerCase();
             if (!textoFila.includes(txt)) return false;
         }
         return true;
@@ -1294,7 +1302,7 @@ async function renderizarTablaContratos() {
     if (contador) contador.textContent = `${filtradas.length} contrato${filtradas.length === 1 ? '' : 's'}`;
 
     if (filtradas.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:20px; color:#999;">No hay contratos que coincidan con los filtros.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:20px; color:#999;">No hay contratos que coincidan con los filtros.</td></tr>`;
         return;
     }
 
@@ -1307,9 +1315,11 @@ async function renderizarTablaContratos() {
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td data-label="Fecha">${escapeHtml(f.fecha)}</td>
+            <td data-label="Tipo">${escapeHtml(f.tipo)}</td>
             <td data-label="Contrato Comercial">${escapeHtml(f.contrato_com)}</td>
             <td data-label="Contrato Cliente">${escapeHtml(f.contrato_cli)}</td>
             <td data-label="Carta de Porte">${escapeHtml(f.carta_porte)}</td>
+            <td data-label="Patente">${escapeHtml(f.patente)}</td>
             <td data-label="Kg CP">${fmt(f.kg_cp)}</td>
             <td data-label="Kg Descarga" class="celda-kg-descarga">${celdaKgDescargaHtml(f)}</td>
             <td data-label="Diferencia KG" class="${claseDif}"><b>${fmt(diferencia)}</b></td>
@@ -1468,10 +1478,11 @@ function agregarFilaContrato(opciones) {
         </div>
         <div class="form-group-row">
             <div class="form-group"><label>Carta de Porte</label><input type="text" class="cont-item" data-field="carta_porte" placeholder="10233036961"></div>
-            <div class="form-group">
-                <label>Destino de Mercadería</label>
-                <select class="cont-item enum-select" data-field="destino" data-enum="destino"></select>
-            </div>
+            <div class="form-group grupo-patente-cp hidden"><label>Patente Chasis</label><input type="text" class="cont-item campo-patente-cp" data-field="patente_chasis" placeholder="AA123BB" autocapitalize="characters"></div>
+        </div>
+        <div class="form-group">
+            <label>Destino de Mercadería</label>
+            <select class="cont-item enum-select" data-field="destino" data-enum="destino"></select>
         </div>
         <div class="form-group">
             <label>Carta de Porte (archivo adjunto)</label>
@@ -1521,6 +1532,8 @@ function duplicarItemContrato(boton) {
     const valores = valoresDeTarjeta(origen, 'cont-item');
     valores.carta_porte = '';
     valores.archivo_cp = '';
+    valores.patente_chasis = '';
+    valores.kg_descarga = 0;
     const card = agregarFilaContrato({ valores: valores, enfocar: 'carta_porte' });
     // El adjunto no se hereda: es un archivo distinto por cada carta de porte.
     const preview = card.querySelector('.archivo-preview');
@@ -2596,6 +2609,8 @@ function construirRegistroDesdeFormulario(idParaGuardar) {
         card.querySelectorAll('.cont-item').forEach(input => {
             item[input.dataset.field] = input.classList.contains('campo-numero-ar') ? parseNumeroAR(input.value) : input.value;
         });
+        // La patente por carta de porte es solo de MP (en PT va en el bloque del chofer).
+        item.patente_chasis = esCargaMP() ? String(item.patente_chasis || '').replace(/\s+/g, '').toUpperCase() : '';
         listaContratos.push(item);
     });
 
@@ -3537,15 +3552,17 @@ for (const campo of camposImagen) {
         // (nombres como "DEP. MOREIRO HNOS S.R.L").
         // En MP se suma "Observaciones CP": es donde se anota lo que pasó con
         // esa carta de porte puntual (carga parcial, precinto roto, etc.).
+        // En MP también va la patente: cada carta de porte es un camión distinto.
         const columnasContrato = esMP
             ? [
-                { header: "Contrato Comercial", width: 26 },
-                { header: "Contrato Cliente", width: 22 },
-                { header: "Carta de Porte", width: 26 },
-                { header: "Archivo CP", width: 20 },
-                { header: "Destino de Mercadería", width: 34 },
+                { header: "Contrato Comercial", width: 24 },
+                { header: "Contrato Cliente", width: 20 },
+                { header: "Carta de Porte", width: 24 },
+                { header: "Patente", width: 20 },
+                { header: "Archivo CP", width: 18 },
+                { header: "Destino de Mercadería", width: 30 },
                 { header: "Kg CP", width: 18 },
-                { header: "Observaciones CP", width: 36 }
+                { header: "Observaciones CP", width: 28 }
             ]
             : [
                 { header: "Contrato Comercial", width: 32 },
@@ -3564,14 +3581,22 @@ for (const campo of camposImagen) {
                     ? { texto: "Ver archivo", url: link }
                     : (c.archivo_cp ? "Adjunto sin sincronizar" : "Sin archivo");
 
-                const fila = [
+                if (esMP) {
+                    return [
+                        c.contrato_com, c.contrato_cli, c.carta_porte,
+                        c.patente_chasis || "-",
+                        celdaArchivo,
+                        c.destino,
+                        fmtKg(c.kg_cp),
+                        c.observaciones_cp || ""
+                    ];
+                }
+                return [
                     c.contrato_com, c.contrato_cli, c.carta_porte,
                     celdaArchivo,
                     c.destino,
                     fmtKg(c.kg_cp)
                 ];
-                if (esMP) fila.push(c.observaciones_cp || "");
-                return fila;
             })
             : [["Sin contratos asociados"].concat(new Array(columnasContrato.length - 1).fill(""))];
 
@@ -3921,7 +3946,7 @@ function abrirDetalleCarga(registro) {
             <div class="detalle-item-lista">
                 <strong>${escapeHtml(c.contrato_com || '-')}</strong>
                 <div class="detalle-item-sublista">
-                    Carta de Porte: ${escapeHtml(c.carta_porte || '-')} &nbsp;|&nbsp; ${archivoCpLinkHtml(c.archivo_cp)}
+                    Carta de Porte: ${escapeHtml(c.carta_porte || '-')}${c.patente_chasis ? ' &nbsp;|&nbsp; Patente: ' + escapeHtml(c.patente_chasis) : ''} &nbsp;|&nbsp; ${archivoCpLinkHtml(c.archivo_cp)}
                 </div>
             </div>
         `).join('');

@@ -139,6 +139,7 @@ El agente descarta estas columnas antes de mirar nada (sección 7).
 | 8 | `Observaciones CP` | — | **El backend no la lee** (`doGet` saltea el índice 7). |
 | 9 | `Kg Descarga` | `kg_descarga` | Kilos pesados al descargar. |
 | 10 | `CP` | `archivo_cp` | ⚠️ **No es un número: es el ARCHIVO adjunto** de la carta de porte (link de Drive). Es el error de lectura más fácil de cometer en esta hoja. |
+| — | `Patente Chasis` | `patente_chasis` | Patente del camión de esa carta de porte (solo MP; en PT va en `Orden`). Se lee y escribe **por nombre**: el backend la crea al final la primera vez que se guarda una (v42). |
 
 > **`diferencia_carga` no existe en el Sheet.** Se calcula al vuelo:
 > `Kg Descarga − Kg CP`. Un valor negativo significa que llegó menos de lo declarado.

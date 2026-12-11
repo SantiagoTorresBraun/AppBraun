@@ -81,6 +81,13 @@ const BACKEND_SIMULADO = String.raw`
         Id_OC: 'OC-PRUEBA-2056', Nro_OC: 2056, Id_Camion_OC: 'CAM-PRUEBA-1', Nro_Camion_OC: 1,
         Productos: [{ producto: 'Poroto Mung', calibre: '3.5mm', tipo: 'PT', lote: '4380', posicion: 'LT-556 A', envase: 'Bolsas', cantidad: 737, kg_envase: 25, total_kg: 18425 }],
         Contratos: [{ contrato_com: 'CN26-081 B', destino: 'CAP. CORTES', kg_cp: 26700, kg_descarga: 0, diferencia_carga: '0' }]
+      }, {
+        // Materia Prima: cada carta de porte es un camión, con su patente
+        Id_Carga: 'BC-PRUEBA-MP', Fecha: '2026-12-05', Tipo_Carga: 'MP', Kg_Cargados: 78250, Elaboro: 'Lucas Ramis',
+        Productos: [{ producto: 'Garbanzo', calibre: 'NATURAL', tipo: 'MP', lote: '1353', posicion: 'SB1', total_kg: 78250 }],
+        Contratos: [
+          { id_contrato: 'CC-PRUEBA-1', contrato_com: 'CN26-104 A', carta_porte: '10136616638', patente_chasis: 'AB123CD', destino: 'OSCAR PEMAN S.A', kg_cp: 40110, kg_descarga: 39980 },
+          { id_contrato: 'CC-PRUEBA-2', contrato_com: 'CN26-104 A', carta_porte: '10136617037', patente_chasis: 'AE456FG', destino: 'OSCAR PEMAN S.A', kg_cp: 38140, kg_descarga: 0 }]
       }],
       // Informes de Campo: un contrato con dos campos y dos visitas a Don Manuel
       contratosProd: [{ Id_Contrato: 'CP-PRUEBA-1', Codigo: 'CP26-001', Campania: '2026/27', Cultivo: 'Garbanzo',

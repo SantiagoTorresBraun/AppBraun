@@ -405,6 +405,11 @@ function guardarProductosYContratos(sheetProducto, sheetContrato, data) {
 
   // ---- Contratos ----
   if (data.Contratos && Array.isArray(data.Contratos)) {
+    // La patente del camión va por carta de porte (en MP cada CP es un camión
+    // distinto). Es una columna agregada, así que se escribe POR NOMBRE, como el
+    // vínculo con la OC: si no existe la crea obtenerColumnaPorNombre().
+    var conPatente = data.Contratos.some(function (c) { return c.patente_chasis; });
+    var colPatente = conPatente ? obtenerColumnaPorNombre(sheetContrato, COLUMNA_PATENTE_CONTRATO) : 0;
     data.Contratos.forEach(function(c) {
       var idContrato = Utilities.getUuid();
       // El front manda el campo "archivo_cp": o bien un data:...;base64 recién
@@ -426,9 +431,14 @@ function guardarProductosYContratos(sheetProducto, sheetContrato, data) {
         c.kg_descarga || "",
         archivoCp                 // Columna "CP" real = archivo adjunto Carta de Porte (NO diferencia_carga)
       ]));
+      if (colPatente && c.patente_chasis) {
+        sheetContrato.getRange(sheetContrato.getLastRow(), colPatente).setValue(String(c.patente_chasis));
+      }
     });
   }
 }
+
+var COLUMNA_PATENTE_CONTRATO = "Patente Chasis";
 
 // --- Elimina todas las filas relacionadas a un Id_Carga en las 3 hojas ---
 function eliminarPorIdCarga(idCarga) {
@@ -798,6 +808,7 @@ function doGet(e) {
     }
 
     var contratosPorCarga = {};
+    var colPatenteContrato = indicePorNombre(rowsContrato[0] || [])[COLUMNA_PATENTE_CONTRATO];
     for (var c = 1; c < rowsContrato.length; c++) {
       var idC = String(rowsContrato[c][1] || "");
       if (!idC) continue;
@@ -821,7 +832,9 @@ function doGet(e) {
         // La diferencia NO se guarda en el Sheet, se calcula acá.
         // (La columna 9, "CP", es el archivo adjunto de la Carta de Porte, no una diferencia)
         diferencia_carga: (kgDescargaValor - kgCpValor).toFixed(2),
-        archivo_cp: resolverArchivoDrive(rowsContrato[c][9] || "", ID_CARPETA_CONTRATO_FILES, CARPETA_ARCHIVOS_CONTRATO)
+        archivo_cp: resolverArchivoDrive(rowsContrato[c][9] || "", ID_CARPETA_CONTRATO_FILES, CARPETA_ARCHIVOS_CONTRATO),
+        // Por nombre: la columna se agrega sola la primera vez que se guarda una.
+        patente_chasis: colPatenteContrato === undefined ? "" : String(rowsContrato[c][colPatenteContrato] || "")
       });
     }
 

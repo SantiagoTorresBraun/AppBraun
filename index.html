@@ -1792,8 +1792,16 @@
                         <input type="date" id="filter-cont-fecha-hasta">
                     </div>
                     <div class="filter-group">
+                        <label for="filter-cont-tipo">Tipo de carga</label>
+                        <select id="filter-cont-tipo">
+                            <option value="">Todas</option>
+                            <option value="PT">Producto Terminado</option>
+                            <option value="MP">Materia Prima</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
                         <label for="filter-cont-search">Búsqueda Rápida</label>
-                        <input type="text" id="filter-cont-search" placeholder="Contrato, cliente, carta de porte...">
+                        <input type="text" id="filter-cont-search" placeholder="Contrato, cliente, carta de porte, patente...">
                     </div>
                 </div>
             </div>
@@ -1808,9 +1816,11 @@
                         <thead>
                             <tr>
                                 <th>Fecha</th>
+                                <th>Tipo</th>
                                 <th>Contrato Comercial</th>
                                 <th>Contrato Cliente</th>
                                 <th>Carta de Porte</th>
+                                <th>Patente</th>
                                 <th>Kg CP</th>
                                 <th>Kg Descarga</th>
                                 <th>Diferencia KG</th>
@@ -1819,7 +1829,7 @@
                             </tr>
                         </thead>
                         <tbody id="tabla-contratos-body">
-                            <tr><td colspan="9" style="text-align:center; padding:20px; color:#999;">Cargando contratos...</td></tr>
+                            <tr><td colspan="11" style="text-align:center; padding:20px; color:#999;">Cargando contratos...</td></tr>
                         </tbody>
                     </table>
                 </div>

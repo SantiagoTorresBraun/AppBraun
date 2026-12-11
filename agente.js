@@ -186,6 +186,7 @@ function agenteFilasContratos() {
                 Contrato_Comercial: c.contrato_com,
                 Contrato_Cliente: c.contrato_cli,
                 Carta_De_Porte: c.carta_porte,
+                Patente_Chasis: c.patente_chasis || r.Patente_Chasis,
                 Destino: c.destino,
                 Kg_CP: kgCp,
                 Kg_Descarga: kgDesc,

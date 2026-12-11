@@ -14,6 +14,18 @@
 
 const NOVEDADES = [
     {
+        id: 42,
+        version: 'v42',
+        fecha: '2026-12-11',
+        titulo: 'Materia Prima: descargas y patente de cada camión',
+        importante: true,
+        items: [
+            'En los controles de Materia Prima, cada carta de porte ahora tiene Kg Descarga y la diferencia contra los Kg CP, igual que en Producto Terminado.',
+            'Cada carta de porte de Materia Prima lleva la patente (chasis) de su camión. También sale en el PDF.',
+            'En Contratos hay un filtro nuevo para ver solo Materia Prima o solo Producto Terminado, y columnas con el tipo y la patente. La búsqueda rápida también encuentra por patente.'
+        ]
+    },
+    {
         id: 41,
         version: 'v41',
         fecha: '2026-12-07',
