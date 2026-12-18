@@ -14,6 +14,16 @@
 
 const NOVEDADES = [
     {
+        id: 43,
+        version: 'v43',
+        fecha: '2026-12-18',
+        titulo: 'Contratos: buscar por número de contrato',
+        importante: false,
+        items: [
+            'En Contratos, si escribís solo el número (por ejemplo 102), la búsqueda rápida muestra ese contrato y no todas las cartas de porte que empiezan con esos números.'
+        ]
+    },
+    {
         id: 42,
         version: 'v42',
         fecha: '2026-12-11',

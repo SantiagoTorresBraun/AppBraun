@@ -28,6 +28,8 @@
 //  a VERSION. Eso tira la cache vieja y fuerza a bajar todo de nuevo.
 // ============================================================================
 
+// v43: búsqueda rápida de Contratos (reclamo de Carla): un número corto se
+// busca como número de contrato; "102" traía todo porque las CP empiezan 1023.
 // v42: descargas y patentes en Materia Prima (pedido de Carla y Lucas): en MP
 // se cargan Kg Descarga y Diferencia por carta de porte, cada CP lleva su
 // patente chasis (columna "Patente Chasis" en Contrato Comercial, por nombre),
@@ -85,7 +87,7 @@
 // v10: registro de consultas al agente (agente.js + style.css cambiaron).
 // Los dos se sirven CACHE PRIMERO: sin subir este numero, el navegador sigue
 // usando los archivos viejos y el registro no se activa nunca.
-const VERSION = 'v42';
+const VERSION = 'v43';
 const CACHE = 'braun-' + VERSION;
 
 // Cuanto esperamos a la red antes de servir la copia guardada.

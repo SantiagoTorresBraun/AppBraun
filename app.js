@@ -1237,6 +1237,21 @@ document.getElementById('filter-cont-fecha-desde').addEventListener('change', re
 document.getElementById('filter-cont-fecha-hasta').addEventListener('change', renderizarTablaContratos);
 document.getElementById('filter-cont-tipo').addEventListener('change', renderizarTablaContratos);
 
+// Búsqueda rápida de Contratos. Un número corto ("102", "95") es un número de
+// contrato: todas las cartas de porte empiezan con "1023...", así que buscarlo
+// como texto suelto traía todas las filas. Se compara contra el número que va
+// después del guion (CN26-102 B) o al principio, sin importar ceros adelante.
+function coincideBusquedaContrato(f, txt) {
+    const t = txt.trim().toLowerCase();
+    if (!t) return true;
+    if (/^\d{1,4}$/.test(t)) {
+        const numero = new RegExp('(^|[-\\s])0*' + String(parseInt(t, 10)) + '(?!\\d)');
+        return numero.test(String(f.contrato_com || '')) || numero.test(String(f.contrato_cli || ''));
+    }
+    const textoFila = `${f.contrato_com} ${f.contrato_cli} ${f.carta_porte} ${f.patente} ${f.observaciones}`.toLowerCase();
+    return textoFila.includes(t);
+}
+
 async function renderizarTablaContratos() {
     const tbody = document.getElementById('tabla-contratos-body');
     const contador = document.getElementById('contratos-contador');
@@ -1289,10 +1304,7 @@ async function renderizarTablaContratos() {
         if (fechaDesde && f.fecha && f.fecha < fechaDesde) return false;
         if (fechaHasta && f.fecha && f.fecha > fechaHasta) return false;
         if (tipo && f.tipo !== tipo) return false;
-        if (txt) {
-            const textoFila = `${f.contrato_com} ${f.contrato_cli} ${f.carta_porte} ${f.patente} ${f.observaciones}`.toLowerCase();
-            if (!textoFila.includes(txt)) return false;
-        }
+        if (txt && !coincideBusquedaContrato(f, txt)) return false;
         return true;
     });
 
