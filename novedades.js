@@ -14,6 +14,31 @@
 
 const NOVEDADES = [
     {
+        id: 44,
+        version: 'v44',
+        fecha: '2026-12-29',
+        titulo: 'Informes de Campo y Pedido de Proceso: listas, ubicación, Post emergencia y cargas por acumulado',
+        importante: false,
+        items: [
+            'Campaña, Cultivo y Variedad ahora se eligen de una lista. Si falta una opción, tocá "➕ Agregar…" y queda para todos.',
+            'La Variedad muestra solo las del cultivo elegido: con Garbanzo aparecen Norteño, Kiara, Kabuli y las que vayan sumando.',
+            'Al crear un campo ya no se pide el socio (los socios van en el contrato) ni la distancia entre líneas del lote: esa se mide adentro del informe, al contar plantas.',
+            'Cada lote se puede ubicar en el mapa (o con tu ubicación, parado en el lote). Con el primero, la provincia y la localidad del campo se completan solas.',
+            'Gira previa: se mide el agua útil de cada lote, en mm o en %, en todos los puntos que quieras, y cada punto puede llevar su ubicación. El mensaje dice el promedio.',
+            'Ya no se pide la matrícula profesional.',
+            'Siembra: la densidad se saca con varios conteos de semillas o plantas por metro lineal, como la población.',
+            'Emergencia y Etapas posteriores ahora son un solo informe: Post emergencia. El estado fenológico del garbanzo usa su propia escala, con la descripción de cada estadio.',
+            'Desde R3 se cuentan vainas por planta y desde R5 granos por vaina. Con el peso de 100 granos, la app calcula el rinde estimado (lo podés corregir).',
+            'Secado: varios conteos de vainas y el conteo de madurez (verdes, maduras verdes y maduras secas) con el % de madurez.',
+            'Seguimiento del proceso: si la planta te pasa el acumulado, elegí "El acumulado total" y la app resta sola lo que ya estaba cargado.',
+            'Para finalizar un proceso el avance tiene que dar 100 %; si no, te dice cuántos kilos faltan o sobran. La fecha de cierre la elegís vos.',
+            'Pedido de proceso: se suman Cliente y Silos. El PDF lleva arriba el contrato de Flujo de Masa, y la merma va junto a los calibres.',
+            'El micrófono para dictar ya no se corta cuando hacés una pausa: tocalo una vez para empezar y otra para terminar.',
+            'El micrófono para dictar necesita internet. Sin señal ahora queda en gris y te avisa; mientras tanto podés escribir o usar las frases. Cuando vuelve la señal se habilita solo.',
+            'Las fotos, videos y audios que agregás al informe se siguen guardando en el celular aunque no haya señal.'
+        ]
+    },
+    {
         id: 43,
         version: 'v43',
         fecha: '2026-12-18',

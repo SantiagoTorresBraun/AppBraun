@@ -33,7 +33,8 @@ var COLS_CONTRATOS_PROD = ["Id_Contrato", "Codigo", "Campania", "Cultivo", "Vari
 // junto con el campo y nadie los carga a mano en el Sheet.
 var NOMBRE_HOJA_CAMPOS_PROD = "Campos_Produccion";
 var COLS_CAMPOS_PROD = ["Id_Campo", "Id_Contrato", "Codigo_Contrato", "Establecimiento",
-  "Socio", "Lotes", "usuario_registro", "Fecha_Registro", "Fecha_Modificacion"];
+  "Socio", "Lotes", "usuario_registro", "Fecha_Registro", "Fecha_Modificacion",
+  "Provincia", "Localidad"];
 
 // Las primeras 15 columnas son las de la v1 (sep-2026): las hojas ya existen
 // con ese orden. Las nuevas se agregan solas al final.
@@ -41,7 +42,8 @@ var NOMBRE_HOJA_INFORMES = "Informes_Campo";
 var COLS_INFORMES = ["Id_Informe", "Fecha", "Tipo", "Id_Contrato", "Codigo",
   "Descripcion", "Campania", "Cultivo", "Variedad", "Responsable", "Matricula",
   "Textos_Plano", "Mensaje", "Estado", "usuario_registro",
-  "Id_Campo", "Establecimiento", "Socio", "Alcance", "Lotes_JSON", "Fecha_Registro"];
+  "Id_Campo", "Establecimiento", "Socio", "Alcance", "Lotes_JSON", "Fecha_Registro",
+  "Provincia", "Localidad"];
 
 // Las columnas de medición son TODAS las posibles: cada etapa llena las suyas
 // y deja el resto vacías. Una sola tabla se puede consultar y graficar.
@@ -50,7 +52,10 @@ var COLS_INFORMES_LOTES = ["Id_Lote_Informe", "Id_Informe", "Orden", "Lote",
   "sem_m", "plantas_m", "prof_cm", "dano_pct", "kg",
   "distribucion", "humedad", "estadio", "nota",
   "Id_Campo", "Establecimiento", "Fecha", "Tipo",
-  "conteos", "metros_conteo", "dist_cm", "plantas_ha", "vainas_planta", "rinde_est"];
+  "conteos", "metros_conteo", "dist_cm", "plantas_ha", "vainas_planta", "rinde_est",
+  "au_unidad", "au_prom", "au_puntos",
+  "dens_conteos", "dens_metros", "sem_ha", "vainas_conteos", "granos_conteos", "granos_vaina",
+  "p100", "rinde_calc", "madurez", "madurez_pct"];
 
 function errorInforme(mensaje) {
   return respuestaJsonCalidad({ status: "error", message: mensaje });
@@ -178,12 +183,14 @@ function guardarCampoProduccion(data) {
       return l && textoInforme(l.Lote);
     }).map(function (l) {
       return { Lote: textoInforme(l.Lote), Sup_ha: l.Sup_ha === undefined ? "" : l.Sup_ha,
-               Dist_cm: l.Dist_cm === undefined ? "" : l.Dist_cm };
+               Dist_cm: l.Dist_cm === undefined ? "" : l.Dist_cm,
+               Lat: l.Lat === undefined ? "" : l.Lat, Lon: l.Lon === undefined ? "" : l.Lon };
     });
     upsertPorId(hoja, data.Id_Campo, {
       Id_Campo: data.Id_Campo, Id_Contrato: data.Id_Contrato,
       Codigo_Contrato: textoInforme(data.Codigo_Contrato),
       Establecimiento: establecimiento, Socio: textoInforme(data.Socio),
+      Provincia: textoInforme(data.Provincia), Localidad: textoInforme(data.Localidad),
       Lotes: JSON.stringify(lotes),
       usuario_registro: textoInforme(data.usuario_registro)
     });
@@ -258,7 +265,11 @@ function guardarInformeCampo(data) {
                    Fecha: data.Fecha, Tipo: data.Tipo };
       COLS_INFORMES_LOTES.forEach(function (c) {
         if (fila[c] !== undefined || l[c] === undefined || l[c] === null) return;
-        fila[c] = Array.isArray(l[c]) ? l[c].join(" ") : l[c];
+        // Los conteos son números sueltos ("12 14 13"); los puntos de agua
+        // útil son objetos (valor + ubicación) y van como JSON.
+        var v = l[c];
+        fila[c] = !Array.isArray(v) ? v
+          : (v.length && typeof v[0] === "object") ? JSON.stringify(v) : v.join(" ");
       });
       agregarFilaTexto(hojaL, filaPorEncabezados(hojaL, fila));
     });

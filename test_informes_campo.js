@@ -133,6 +133,12 @@ ok(campo1.Lotes.length === 2 && campo1.Lotes[0].Lote === '9F' && campo1.Lotes[0]
 HOJAS['Campos_Produccion'].filas[1][5] = '{roto';
 ok(r(leerEstructuraProduccion()).campos.find(c => c.Id_Campo === 'CA-1').Lotes.length === 0, 'una celda de lotes rota no tira abajo la lectura');
 guardarCampoProduccion(Object.assign({}, CAMPO));
+guardarCampoProduccion(Object.assign({}, CAMPO, { Id_Campo: 'CA-5', Establecimiento: 'La Estancia',
+  Provincia: 'Chaco', Localidad: 'Pampa del Infierno', Lotes: [{ Lote: 'A', Sup_ha: 50, Lat: -26.507, Lon: -61.174 }] }));
+const campo5 = r(leerEstructuraProduccion()).campos.find(c => c.Id_Campo === 'CA-5');
+ok(campo5.Provincia === 'Chaco' && campo5.Localidad === 'Pampa del Infierno', 'el campo guarda provincia y localidad');
+ok(campo5.Lotes[0].Lat === -26.507 && campo5.Lotes[0].Lon === -61.174, 'el lote guarda su ubicación');
+r(eliminarCampoProduccion({ Id_Campo: 'CA-5' }));
 
 const conCampos = r(eliminarContratoProduccion({ Id_Contrato: 'CP-1' }));
 ok(conCampos.status === 'error' && /campos/.test(conCampos.message), 'no deja borrar un contrato con campos');
@@ -151,7 +157,7 @@ const INFORME = {
   Textos: { plagas: { chips: ['Sin plagas'], texto: '' } }
 };
 ok(r(actualizarInformeCampo(Object.assign({}, INFORME))).status === 'success', 'guarda un informe');
-ok(HOJAS['Informes_Campo'].filas[0].slice(15).join('|') === 'Id_Campo|Establecimiento|Socio|Alcance|Lotes_JSON|Fecha_Registro',
+ok(HOJAS['Informes_Campo'].filas[0].slice(15).join('|') === 'Id_Campo|Establecimiento|Socio|Alcance|Lotes_JSON|Fecha_Registro|Provincia|Localidad',
   'a la hoja vieja se le agregan las columnas nuevas al final');
 ok(filas('Informes_Campo')[0].Estado === 'Borrador' && filas('Informes_Campo')[0].Alcance === 'lotes', 'encabezado guardado por nombre');
 const lotesHoja = filas('Informes_Campo_Lotes');
@@ -169,6 +175,13 @@ r(actualizarInformeCampo({ Id_Informe: 'IC-0', Id_Campo: 'CA-9', Lotes: [{ Lote:
 const lote0 = filas('Informes_Campo_Lotes').find(l => l.Id_Informe === 'IC-0');
 ok(lote0.prof_cm === '0' && lote0.sem_m === '12.5' && lote0.plantas_m === '', 'DAT-11: el 0 se guarda como 0; lo que no vino queda vacío');
 r(eliminarInformeCampo({ Id_Informe: 'IC-0' }));
+
+r(actualizarInformeCampo({ Id_Informe: 'IC-AU', Id_Campo: 'CA-9', Tipo: 'gira', Lotes: [{ Lote: 'A', au_unidad: 'mm', au_prom: 85,
+  au_puntos: [{ v: 80, lat: -26.5, lon: -61.1 }, { v: 90 }] }] }));
+const loteAU = filas('Informes_Campo_Lotes').find(l => l.Id_Informe === 'IC-AU');
+ok(loteAU.au_prom === '85' && loteAU.au_unidad === 'mm' && JSON.parse(loteAU.au_puntos)[0].lat === -26.5,
+  'agua útil: promedio, unidad y los puntos (con ubicación) quedan en la hoja');
+r(eliminarInformeCampo({ Id_Informe: 'IC-AU' }));
 
 const conInformes = r(eliminarCampoProduccion({ Id_Campo: 'CA-1' }));
 ok(conInformes.status === 'error' && /informes/.test(conInformes.message), 'no deja borrar un campo con informes');
@@ -203,11 +216,16 @@ const ctx = vm.createContext({ String, Number, Math, isNaN, parseFloat, Array, O
 const iniEstadios = infJs.indexOf('const ESTADIOS =');
 vm.runInContext([
   infJs.slice(iniEstadios, infJs.indexOf(';\n', iniEstadios) + 1).replace('const ', 'var '),
+  infJs.slice(infJs.indexOf('const ESTADIOS_GARBANZO'), infJs.indexOf('\n]);', infJs.indexOf('const ESTADIOS_GARBANZO')) + 4).replace('const ', 'var '),
+  extraerConst(infJs, 'CONTEOS_SURCO'), 'var LOTE_GENERAL = "Todo el campo";',
   extraerConst(infJs, 'TIPOS_INFORME'), extraerConst(infJs, 'CAMPOS_LOTE'), extraerConst(infJs, 'BLOQUES_TEXTO'),
   extraerFuncion(appJs, 'parseNumeroAR'), extraerFuncion(appJs, 'parseNumeroUsuario'),
   extraerFuncion(infJs, 'tipoInforme'), extraerFuncion(infJs, 'numAR'), extraerFuncion(infJs, 'fechaCortaAR'),
   extraerFuncion(infJs, 'calcularPoblacion'), extraerFuncion(infJs, 'conUnidad'), extraerFuncion(infJs, 'unirFrases'),
-  extraerFuncion(infJs, 'textoBloque'), extraerFuncion(infJs, 'valorMedicion'), extraerFuncion(infJs, 'generarMensajeInforme')
+  extraerFuncion(infJs, 'textoBloque'), extraerFuncion(infJs, 'valorMedicion'), extraerFuncion(infJs, 'generarMensajeInforme'),
+  extraerFuncion(infJs, 'calcularAguaUtil'), extraerFuncion(infJs, 'tienePunto'),
+  ...['calcularSurco', 'prom', 'recalcularLote', 'opcionesEstadio', 'textoEstadio', 'nivelReproductivo',
+      'poblacionParaRinde', 'calcularRinde', 'calcularMadurez', 'poblacionAnterior'].map(n => extraerFuncion(infJs, n))
 ].join('\n'), ctx);
 
 const pob = vm.runInContext('calcularPoblacion({ conteos: [12, 14, 13], metros_conteo: 1, dist_cm: 52 })', ctx);
@@ -219,7 +237,8 @@ ok(pobSin.plantas_m === 12 && pobSin.plantas_ha === '', 'sin distancia entre lí
 ok(vm.runInContext('calcularPoblacion({ conteos: [] })', ctx).plantas_m === '', 'sin conteos no hay población');
 
 const etapas = vm.runInContext('TIPOS_INFORME.map(t => t.id).join()', ctx);
-ok(etapas === 'gira,semilla,siembra,emergencia,posteriores,secado', 'las 4 etapas de Pablo + gira previa y envío de semilla');
+ok(etapas === 'gira,semilla,siembra,posemergencia,secado,emergencia,posteriores', 'gira, semilla, siembra, post emergencia y secado (+ las dos retiradas al final)');
+ok(vm.runInContext("TIPOS_INFORME.filter(t => t.retirado).map(t => t.id).join()", ctx) === 'emergencia,posteriores', 'emergencia y etapas posteriores quedan retiradas');
 
 const msg = vm.runInContext(`generarMensajeInforme({
   Codigo: 'PROD-26-01', Cultivo: 'Garbanzo', Variedad: 'Norteño', Socio: 'Juan Pérez', Establecimiento: 'Don Manuel',
@@ -239,6 +258,56 @@ const msgSiembra = vm.runInContext(`generarMensajeInforme({
 })`, ctx);
 ok(/Todo el campo/.test(msgSiembra) && /14,3/.test(msgSiembra), 'informe general: una sola medición, con coma decimal');
 ok(/Calidad de inoculado: Muy buena\. Inoculado en planta/.test(msgSiembra), 'la lista desplegable y la observación van juntas');
+
+console.log('\n6. Gira previa: agua útil y ubicación');
+ok(vm.runInContext("TIPOS_INFORME.find(t => t.id === 'gira').camposLote.includes('agua_util')", ctx), 'la gira previa mide agua útil');
+ok(vm.runInContext("calcularAguaUtil({ au_puntos: [{ v: 80 }, { v: 90 }, { v: '' }, { v: 85 }] })", ctx) === 85, 'promedio de los puntos cargados');
+ok(vm.runInContext("calcularAguaUtil({ au_puntos: [{ v: '' }] })", ctx) === '', 'sin valores no hay promedio');
+ok(vm.runInContext("tienePunto(0, -61) && !tienePunto('', -61) && !tienePunto(undefined, undefined)", ctx), 'tienePunto: el 0 vale, vacío no');
+const msgGira = vm.runInContext(`generarMensajeInforme({
+  Codigo: 'CN27-000', Establecimiento: 'La Estancia', Provincia: 'Chaco', Localidad: 'Pampa del Infierno',
+  Fecha: '2026-12-29', Tipo: 'gira', Alcance: 'lotes',
+  Lotes: [{ Lote: 'A', au_unidad: 'mm', au_prom: 85, au_puntos: [{ v: 80 }, { v: 90 }, { v: 85 }] },
+          { Lote: 'B', au_unidad: '%', au_prom: 60, au_puntos: [{ v: 60 }] }]
+})`, ctx);
+ok(/📍 Pampa del Infierno, Chaco/.test(msgGira), 'el encabezado lleva localidad y provincia');
+ok(/Agua útil: 85 mm promedio \(3 puntos: 80 · 90 · 85\)/.test(msgGira), 'agua útil en mm con el detalle de los puntos');
+ok(/Agua útil: 60%/.test(msgGira) && !/60% promedio/.test(msgGira), 'un solo punto en %: sin "promedio"');
+ok(!/Mat\./.test(msgGira), 'sin matrícula');
+
+console.log('\n7. Siembra, post emergencia y secado');
+const run = c => vm.runInContext(c, ctx);
+const dens = run("(() => { const l = { dens_conteos: [14, 12, 13], dens_metros: 1, dist_cm: 52 }; recalcularLote(l); return l; })()");
+ok(dens.sem_m === 13 && dens.sem_ha === 250000, 'siembra: varios conteos de semillas → densidad real (sem/m y sem/ha)');
+ok(run("(() => { const l = { sem_m: 14.3 }; recalcularLote(l); return l.sem_m; })()") === 14.3, 'una densidad vieja cargada a mano no se pierde');
+ok(run("textoEstadio('R3', 'Garbanzo')") === 'R3 — Inicio de formación de vainas', 'garbanzo: escala propia con descripción');
+ok(!run("opcionesEstadio('Garbanzo')").some(e => e[0] === 'VC') && run("opcionesEstadio('Poroto Mung')").some(e => e[0] === 'VC'),
+  'el garbanzo no tiene VC; el mung sí (escala tipo soja)');
+ok(run("nivelReproductivo('V6')") === 0 && run("nivelReproductivo('R5')") === 5, 'nivel reproductivo del estadio');
+const comp = run(`(() => { const l = { conteos: [12, 14, 13], metros_conteo: 1, dist_cm: 52,
+  vainas_conteos: [28, 32, 30], granos_conteos: [1, 1, 2, 1, 1], p100: 45 }; recalcularLote(l); return l; })()`);
+ok(comp.vainas_planta === 30 && comp.granos_vaina === 1.2, 'promedio de vainas por planta y de granos por vaina');
+ok(comp.rinde_calc === 4050, 'rinde = 25 pl/m² × 30 vainas × 1,2 granos × 45 g/100 → 4.050 kg/ha');
+const sinPob = run("(() => { const l = { vainas_conteos: [30], granos_conteos: [1.2], p100: 45, pob_anterior: { plantas_ha: 250000, fecha: '2026-11-12' } }; recalcularLote(l); return l; })()");
+ok(sinPob.rinde_calc === 4050, 'sin contar plantas en esta visita, usa la última población medida');
+ok(run(`poblacionAnterior([{ Id_Campo: 'C1', Fecha: '2026-10-01', Lotes: [{ Lote: 'A', plantas_ha: 200000 }] },
+  { Id_Campo: 'C1', Fecha: '2026-11-12', Lotes: [{ Lote: 'A', plantas_ha: 250000 }] },
+  { Id_Campo: 'C2', Fecha: '2026-12-01', Lotes: [{ Lote: 'A', plantas_ha: 1 }] }], 'C1', 'A').plantas_ha`) === 250000,
+  'la población anterior es la más nueva del mismo campo y lote');
+const mad = run("calcularMadurez({ madurez: [{ v: 20, mv: 30, ms: 10 }, { v: 30, mv: 50, ms: 40 }] })");
+ok(mad.total === 180 && mad.pct === 72, '% de madurez = (maduras verdes + secas) / totales');
+
+const msgPos = run(`generarMensajeInforme({ Codigo: 'CN27-000', Fecha: '2026-12-29', Tipo: 'posemergencia', Cultivo: 'Garbanzo', Alcance: 'lotes',
+  Lotes: [(() => { const l = { Lote: 'A', estadio: 'R6', conteos: [12, 14, 13], metros_conteo: 1, dist_cm: 52,
+    vainas_conteos: [28, 32, 30], granos_conteos: [1, 1, 2, 1, 1], p100: 45 }; recalcularLote(l); return l; })()] })`);
+ok(/Post emergencia — Garbanzo/.test(msgPos) && /Estado fenológico: R6 — Semillas llenan la vaina/.test(msgPos), 'post emergencia: estadio con su descripción');
+ok(/25 pl\/m²/.test(msgPos) && /Vainas por planta: 30 \(promedio de 3 plantas\)/.test(msgPos) && /Granos por vaina: 1,2/.test(msgPos),
+  'población por m² y componentes con sus promedios');
+ok(/Rinde estimado: 4\.050 kg\/ha \(por componentes\)/.test(msgPos), 'el rinde sale por componentes');
+const msgManual = run(`generarMensajeInforme({ Tipo: 'secado', Fecha: '2026-12-29', Lotes: [{ Lote: 'A', rinde_calc: 4050, rinde_est: 3500,
+  madurez: [{ v: 20, mv: 30, ms: 10 }, { v: 30, mv: 50, ms: 40 }] }] })`);
+ok(/Rinde estimado: 3\.500 kg\/ha \(por componentes daba 4\.050\)/.test(msgManual), 'si el agrónomo corrige el rinde, se dice cuánto daba');
+ok(/Madurez: 72% \(180 vainas/.test(msgManual), 'secado: % de madurez en el mensaje');
 
 console.log('\n' + pasadas + ' pasaron, ' + fallas + ' fallaron\n');
 process.exit(fallas ? 1 : 0);

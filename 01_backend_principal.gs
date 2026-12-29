@@ -205,6 +205,9 @@ function doPost(e) {
     if (accion === "guardar_informe")     return guardarInformeCampo(data);
     if (accion === "actualizar_informe")  return actualizarInformeCampo(data);
     if (accion === "eliminar_informe")    return eliminarInformeCampo(data);
+    // ==================== LISTAS COMPARTIDAS (10_listas.gs) ====================
+    // Opciones de desplegables que agrega la gente (campañas, cultivos, variedades).
+    if (accion === "agregar_opcion_lista") return agregarOpcionLista(data);
     // ===========================================================
 
     if (accion === "eliminar") {
@@ -740,6 +743,9 @@ function doGet(e) {
     }
     if (e && e.parameter && e.parameter.action === "read_estructura_produccion") {
       return leerEstructuraProduccion();       // 09_informes_campo.gs
+    }
+    if (e && e.parameter && e.parameter.action === "read_listas") {
+      return leerListas();                     // 10_listas.gs
     }
     // ==================== NUEVO: ORDEN DE CARGA ====================
     if (e && e.parameter && e.parameter.action === "read_oc") {

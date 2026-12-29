@@ -4025,6 +4025,7 @@ body.carga-mp .solo-pt { display: none !important; }
 }
 .btn-inf-voz:hover, .btn-inf-borrar:hover { background: var(--color-bg-light); color: var(--color-primary); }
 .btn-inf-voz.grabando { background: var(--color-primary); color: #fff; animation: inf-pulso 1s infinite; }
+.btn-inf-voz.sin-senal { opacity: .35; cursor: not-allowed; background: transparent; color: var(--color-text-muted); }
 @keyframes inf-pulso { 50% { opacity: .55; } }
 
 .inf-textarea {
@@ -4172,7 +4173,7 @@ body.carga-mp .solo-pt { display: none !important; }
     color: var(--color-text-muted); padding: 0 5px;
 }
 
-.inf-lote-fila { display: grid; grid-template-columns: 1.3fr 1fr 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.inf-lote-fila { display: grid; grid-template-columns: 1.4fr .9fr auto auto; gap: 6px; align-items: center; margin-bottom: 6px; }
 .inf-lote-fila-cab span { font-size: .72rem; color: var(--color-text-muted); }
 .inf-lote-fila input { min-width: 0; }
 
@@ -4818,3 +4819,24 @@ body.carga-mp .solo-pt { display: none !important; }
     padding: 20px;
     color: #999;
 }
+
+/* Informes de Campo: ubicación de lotes y puntos de agua útil (v44) */
+.btn-inf-ubicar { border: 1px solid var(--color-border, #ddd); background: #fff; color: var(--color-text-muted); width: 38px; height: 38px; border-radius: 8px; cursor: pointer; }
+.btn-inf-ubicar:hover { color: var(--color-primary); }
+.btn-inf-ubicar.ubicado { color: #1a7f37; border-color: #1a7f37; background: #eef8f0; }
+.inf-pm-mapa { height: 340px; border-radius: 10px; border: 1px solid var(--color-border, #ddd); margin-bottom: 8px; }
+.inf-au-puntos { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.inf-au-fila { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 6px; align-items: center; }
+.inf-au-fila input { min-width: 0; }
+.inf-au-num { font-size: .8rem; font-weight: 600; color: var(--color-text-muted); text-align: center; }
+/* Informes de Campo: componentes del rinde y madurez (v44) */
+.inf-componentes-res { grid-column: 1 / -1; }
+.inf-componentes-ayuda { grid-column: 1 / -1; background: var(--color-bg-light, #f6f6f6); padding: 8px 10px; border-radius: 8px; margin: 4px 0 0; }
+.inf-mad-fila { display: grid; grid-template-columns: 24px 1fr 1fr 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.inf-mad-fila input { min-width: 0; }
+.inf-mad-cab span { font-size: .72rem; color: var(--color-text-muted); }
+/* Seguimiento: carga por acumulado y cierre con control (v44) */
+.seg-acum { display: block; font-size: .74rem; color: var(--color-text-muted); margin-top: 3px; min-height: 1em; }
+.seg-acum-mal { color: #c62828; font-weight: 600; }
+.seg-modo .cal-vista-toggle { margin: 4px 0; }
+.seg-cierre-resumen { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 10px; font-size: .9rem; }

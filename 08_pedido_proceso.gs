@@ -31,7 +31,9 @@ var COLS_PEDIDO = ["Id_Pedido", "Fecha", "Grano",
   // 07/12/2026: cada calibre con su TD máx. y su observación, como JSON
   // [{"Calibre":"9mm","TD_Max":"7","Obs":"..."}]. "Calibres" se sigue
   // llenando ("9mm, 8mm") para el seguimiento, el mail y los pedidos viejos.
-  "Calibres_Detalle"];
+  "Calibres_Detalle",
+  // 29/12/2026 (Joni): para quién es el proceso y en qué silos está la MP
+  "Cliente", "Silos"];
 
 // SEGUIMIENTO: una fila por carga parcial que manda la planta (kg de producto
 // terminado por calibre + kg de descarte por tipo). Cuelga del pedido por
@@ -467,7 +469,13 @@ function cambiarEstadoProceso(data) {
   var pedido = leerPedidoPorId(data.Id_Pedido);
   if (!pedido) return errorPedido("No encontré el pedido de este proceso.");
   var col = indicePorNombre(hoja.getRange(1, 1, 1, hoja.getLastColumn()).getDisplayValues()[0]);
-  var fecha = nuevo ? Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd") : "";
+  // La fecha de cierre la elige la oficina (29/12/2026, Joni): el proceso
+  // puede haber terminado antes del día en que se carga. Sin fecha, hoy.
+  var hoy = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+  var elegida = String(data.Fecha_Finalizado || "").trim();
+  if (elegida && !/^\d{4}-\d{2}-\d{2}$/.test(elegida)) return errorPedido("La fecha de cierre no es válida.");
+  if (elegida > hoy) return errorPedido("La fecha de cierre no puede ser posterior a hoy.");
+  var fecha = nuevo ? (elegida || hoy) : "";
   [["Estado_Proceso", nuevo], ["Fecha_Finalizado", fecha]].forEach(function (par) {
     var celda = hoja.getRange(pedido._fila, col[par[0]] + 1, 1, 1);
     celda.setNumberFormat("@");

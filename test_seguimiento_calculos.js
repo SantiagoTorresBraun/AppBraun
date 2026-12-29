@@ -126,5 +126,25 @@ const viejo = ctx.calibresDetalleDe({ Calibres: '9mm, 8mm' });
 ok(viejo.length === 2 && viejo[0].TD_Max === '' && ctx.estadoTDHtml(viejo[0], controles) === '', 'pedido viejo (sin detalle): calibres sin TD y sin aviso');
 ok(ctx.textoCalibresPedido(pedidoTD) === '9mm (TD máx. 7 %), 8mm (TD máx. 6 %)', 'texto para el mail');
 
+console.log('\nCierre con control del 100 % y carga por acumulado (Joni, 29/12/2026)');
+const r100 = av => ctx.controlCierre({ avance: av, kgMP: 565640, procesados: 565640 * av / 100 });
+ok(r100(565638 / 565640 * 100).ok, '565.638 de 565.640 se ve 100 %: se puede cerrar');
+ok(r100(340350 / 340340 * 100).ok, '340.350 de 340.340 (10 kg de balanza) se ve 100 %: se puede cerrar');
+ok(!r100(99.9).ok && r100(99.9).diferencia > 0, '99,9 %: no se cierra y dice cuánto falta');
+ok(!r100(100.2).ok && r100(100.2).diferencia < 0, '100,2 %: no se cierra (hay kilos de más)');
+ok(!ctx.controlCierre({ avance: null, kgMP: 0, procesados: 0 }).ok, 'sin kg del pedido no se cierra');
+
+// Ayer la planta pasó 9mm 20.000 / 8mm 30.000 / descarte 5.000 (cargado como primer parte).
+vm.runInContext(`cargasSeguimiento = [{
+  Id_Carga_Parcial: 'A-1', Id_Pedido: 'P-AC', Fecha: '2026-12-28',
+  PT_Calibres: JSON.stringify({ '9mm': 20000, '8mm': 30000 }), PT_Total: 50000,
+  Desc_Bajo_Zaranda: 5000, Desc_Colorimetrica: 0, Desc_Prelimpieza: 0, Desc_Otros: 0 }]`, ctx);
+const previo = ctx.yaCargadoProceso('P-AC', null);
+ok(previo.pt['9mm'] === 20000 && previo.pt['8mm'] === 30000 && previo.desc.Desc_Bajo_Zaranda === 5000, 'suma lo ya cargado por calibre y por descarte');
+ok(ctx.yaCargadoProceso('P-AC', 'A-1').pt['9mm'] === undefined, 'al editar una carga, no se cuenta a sí misma');
+// Hoy el acumulado es 32.000 / 40.000 / 7.000 → el parte es 12.000 / 10.000 / 2.000
+ok(32000 - previo.pt['9mm'] === 12000 && 40000 - previo.pt['8mm'] === 10000 && 7000 - previo.desc.Desc_Bajo_Zaranda === 2000,
+  'el ejemplo de Joni: del acumulado sale el parte del día');
+
 console.log('\n' + pasadas + ' pasaron, ' + fallas + ' fallaron\n');
 process.exit(fallas ? 1 : 0);

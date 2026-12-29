@@ -175,7 +175,8 @@ ok(r(guardarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-8', N_Proc
 const conDetalle = r(leerPedidosProceso()).find(p => p.Id_Pedido === 'PED-8');
 ok(JSON.parse(conDetalle.Calibres_Detalle)[0].TD_Max === '7' && JSON.parse(conDetalle.Calibres_Detalle)[0].Obs === '50.000 kg en bolsa blanca',
   'el detalle vuelve igual al leerlo');
-ok(hoja().filas[0][hoja().filas[0].length - 1] === 'Calibres_Detalle', 'Calibres_Detalle es la última columna (no corre las demás)');
+const cab = hoja().filas[0];
+ok(cab.slice(-3).join('|') === 'Calibres_Detalle|Cliente|Silos', 'las columnas nuevas van al final, en orden (no corren las demás)');
 const repetidoCal = r(guardarPedidoProceso(Object.assign({}, PEDIDO, { Id_Pedido: 'PED-9', N_Proceso: 'GI-401',
   Calibres_Detalle: JSON.stringify([{ Calibre: '9mm' }, { Calibre: '9mm' }]) })));
 ok(repetidoCal.status === 'error' && /repetido/.test(repetidoCal.message), 'un calibre repetido se rechaza');
@@ -237,6 +238,13 @@ ok(r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: '' })).Estado_Pr
 ok(r(eliminarCargaParcial({ Id_Carga_Parcial: 'CP-2' })).status === 'success', 'reabierto: deja borrar');
 ok(r(leerSeguimientoProceso()).length === 1, 'queda una carga');
 ok(r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: 'Cualquiera' })).status === 'error', 'un estado desconocido se rechaza');
+const finFecha = r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: 'Finalizado', Fecha_Finalizado: '2026-11-20' }));
+ok(finFecha.Fecha_Finalizado === '2026-11-20' && r(leerPedidosProceso()).find(p => p.Id_Pedido === 'PED-1').Fecha_Finalizado === '2026-11-20',
+  'la fecha de cierre se puede elegir');
+r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: '' }));
+ok(r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: 'Finalizado', Fecha_Finalizado: '2026-12-31' })).status === 'error', 'una fecha de cierre futura se rechaza');
+ok(r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: 'Finalizado', Fecha_Finalizado: '20/11/2026' })).status === 'error', 'una fecha mal escrita se rechaza');
+r(cambiarEstadoProceso({ Id_Pedido: 'PED-1', Estado_Proceso: '' }));
 
 console.log('\nNo toca otras hojas');
 ok(Object.keys(HOJAS).sort().join() === 'Pedido_Proceso,Seguimiento_Proceso', 'solo existen Pedido_Proceso y Seguimiento_Proceso');

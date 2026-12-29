@@ -28,6 +28,24 @@
 //  a VERSION. Eso tira la cache vieja y fuerza a bajar todo de nuevo.
 // ============================================================================
 
+// v44: Informes de Campo: sin señal el micrófono de dictado queda bloqueado
+// con aviso (antes fallaba con un error genérico). Correcciones de la prueba
+// en vivo del 29/12: Campaña, Cultivo y Variedad son desplegables compartidos
+// (listas.js nuevo + hoja "Listas", 10_listas.gs; Variedad depende del
+// Cultivo); el campo ya no pide Socio y el lote ya no pide distancia entre
+// líneas (se mide en el informe). Gira previa: agua útil por lote en mm o %,
+// varios puntos con ubicación; los lotes se ubican en un mapa y el campo toma
+// Provincia/Localidad de Georef (datos.gob.ar); sin matrícula; el dictado ya
+// no se corta en la primera pausa. Siembra: densidad por varios conteos.
+// Emergencia + Etapas posteriores → Post emergencia, con la escala
+// fenológica del garbanzo (libro INTA/UNC, Tabla 5.1) y, según el estadio,
+// vainas/planta (R3+), granos/vaina y rinde por componentes (R5+). Secado:
+// conteos de vainas y % de madurez. produccion-informes.js, index.html, style.css.
+// Pedido de proceso y seguimiento (Joni): carga parcial por acumulado (la app
+// resta lo ya cargado), no se cierra el proceso si el avance no da 100 %,
+// fecha de cierre elegible, Cliente (lista compartida) y Silos en el pedido,
+// PDF con el Contrato FM arriba y "Calibres y merma solicitados".
+// seguimiento-proceso.js, pedido-proceso.js, listas.js.
 // v43: búsqueda rápida de Contratos (reclamo de Carla): un número corto se
 // busca como número de contrato; "102" traía todo porque las CP empiezan 1023.
 // v42: descargas y patentes en Materia Prima (pedido de Carla y Lucas): en MP
@@ -87,7 +105,7 @@
 // v10: registro de consultas al agente (agente.js + style.css cambiaron).
 // Los dos se sirven CACHE PRIMERO: sin subir este numero, el navegador sigue
 // usando los archivos viejos y el registro no se activa nunca.
-const VERSION = 'v43';
+const VERSION = 'v44';
 const CACHE = 'braun-' + VERSION;
 
 // Cuanto esperamos a la red antes de servir la copia guardada.
@@ -119,6 +137,7 @@ const RECURSOS = [
     './respaldo-aviso.js',
     './visor-fotos.js',
     './produccion.js',
+    './listas.js',
     './produccion-informes.js',
 
     // Leaflet: el mapa del modulo de Muestreo. La LIBRERIA se cachea (la app

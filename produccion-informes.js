@@ -43,9 +43,27 @@
 // 1. CATÁLOGOS
 // ---------------------------------------------------------------------------
 
-// Estados fenológicos de las legumbres (garbanzo, poroto mung).
+// Estados fenológicos. El garbanzo tiene escala propia: emerge con los
+// cotiledones bajo tierra (no hay VC) y los estadios vegetativos se cuentan
+// por nudos del tallo principal. Fuente: "El cultivo de garbanzo en Argentina"
+// (Carreras, Mazzuferi y Karlin, eds., UNC), Tabla 5.1, pág. 93.
+// Las demás legumbres (poroto mung) usan la escala tipo soja, sin descripción.
 const ESTADIOS = ['VE', 'VC', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6', 'V7', 'V8', 'V9', 'V10', 'V11', 'V12', 'Vn',
                   'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8'];
+const ESTADIOS_GARBANZO = [
+    ['VE', 'Emergencia de la plántula sobre el suelo'],
+    ['V1', '1er nudo sobre el suelo (hojas modificadas)'],
+    ['V2', '2º nudo: 1ª hoja estipulada']
+].concat([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(n => ['V' + n, n + ' nudos con hojas desarrolladas']), [
+    ['R1', 'Inicio de floración: una flor abierta'],
+    ['R2', 'La mayoría de las flores abiertas'],
+    ['R3', 'Inicio de formación de vainas'],
+    ['R4', 'Vainas de tamaño máximo, aplanadas'],
+    ['R5', 'Inicio de formación de semilla en la vaina'],
+    ['R6', 'Semillas llenan la vaina, que se redondea'],
+    ['R7', 'Hojas viran de color; 50% de vainas amarillas'],
+    ['R8', '90% de vainas amarillo-marrón']
+]);
 
 // Las etapas en las que se va a campo. Siembra, Emergencia, Etapas posteriores
 // y Secado son las del Word de Pablo ("App monitoreo.docx"); Gira previa y
@@ -57,7 +75,7 @@ const TIPOS_INFORME = [
     {
         id: 'gira', label: 'Gira previa', emoji: '🔎', extra: true,
         titulo: 'Gira de recorrida — lotes a sembrar',
-        camposLote: ['humedad', 'nota'],
+        camposLote: ['agua_util', 'nota'],
         bloques: ['condicion', 'malezas', 'observaciones', 'acciones']
     },
     {
@@ -69,26 +87,36 @@ const TIPOS_INFORME = [
     {
         id: 'siembra', label: 'Siembra', emoji: '🌱',
         titulo: '1ª etapa — Siembra',
-        camposLote: ['humedad', 'prof_cm', 'sem_m'],
+        camposLote: ['humedad', 'prof_cm', 'densidad'],
         bloques: ['inoculado', 'plagas', 'malezas', 'acciones']
     },
+    // Emergencia y Etapas posteriores se unificaron (prueba del 29/12). Los
+    // componentes del rinde aparecen según el estadio (ver componentesHtml).
     {
-        id: 'emergencia', label: 'Emergencia', emoji: '📏',
-        titulo: '2ª etapa — Emergencia',
-        camposLote: ['estadio', 'poblacion'],
-        bloques: ['plagas', 'enfermedades', 'malezas', 'acciones']
-    },
-    {
-        id: 'posteriores', label: 'Etapas posteriores', emoji: '🌾',
-        titulo: 'Seguimiento — etapas posteriores',
-        camposLote: ['estadio', 'rinde_est'],
+        id: 'posemergencia', label: 'Post emergencia', emoji: '🌿',
+        titulo: '2ª etapa — Post emergencia',
+        camposLote: ['estadio', 'poblacion', 'componentes'],
         bloques: ['plagas', 'enfermedades', 'malezas', 'otras_obs', 'acciones']
     },
     {
         id: 'secado', label: 'Secado', emoji: '☀️',
         titulo: 'Etapa de secado',
-        camposLote: ['estadio', 'vainas_planta', 'rinde_est'],
+        camposLote: ['estadio', 'componentes', 'madurez'],
         bloques: ['plagas', 'enfermedades', 'malezas', 'otras_obs', 'acciones_secado']
+    },
+    // Retiradas: no se ofrecen para informes nuevos, pero los que ya se
+    // cargaron se siguen abriendo y mostrando.
+    {
+        id: 'emergencia', label: 'Emergencia', emoji: '📏', retirado: true,
+        titulo: '2ª etapa — Emergencia',
+        camposLote: ['estadio', 'poblacion'],
+        bloques: ['plagas', 'enfermedades', 'malezas', 'acciones']
+    },
+    {
+        id: 'posteriores', label: 'Etapas posteriores', emoji: '🌾', retirado: true,
+        titulo: 'Seguimiento — etapas posteriores',
+        camposLote: ['estadio', 'rinde_est'],
+        bloques: ['plagas', 'enfermedades', 'malezas', 'otras_obs', 'acciones']
     }
 ];
 
@@ -99,12 +127,16 @@ const CAMPOS_LOTE = {
                      opciones: ['Muy buena', 'Buena', 'Justa', 'Escasa', 'Excesiva'] },
     prof_cm:       { label: 'Profundidad de siembra', tipo: 'num', unidad: 'cm' },
     sem_m:         { label: 'Densidad de siembra', tipo: 'num', unidad: 'sem/m' },
-    estadio:       { label: 'Estado fenológico', tipo: 'select', opciones: ESTADIOS },
-    poblacion:     { label: 'Población lograda', tipo: 'poblacion' },
+    estadio:       { label: 'Estado fenológico', tipo: 'estadio' },
+    poblacion:     { label: 'Población lograda', tipo: 'surco', surco: 'poblacion' },
+    densidad:      { label: 'Densidad de siembra lograda', tipo: 'surco', surco: 'densidad' },
+    componentes:   { label: 'Componentes del rinde', tipo: 'componentes' },
+    madurez:       { label: 'Madurez', tipo: 'madurez' },
     vainas_planta: { label: 'Vainas por planta', tipo: 'num', unidad: '' },
     rinde_est:     { label: 'Rinde estimado', tipo: 'num', unidad: 'kg/ha',
                      ayuda: 'Por conteo de vainas, en etapas reproductivas avanzadas' },
     kg:            { label: 'Kg enviados', tipo: 'num', unidad: 'kg' },
+    agua_util:     { label: 'Agua útil', tipo: 'agua_util' },
     nota:          { label: 'Nota', tipo: 'texto', placeholder: 'Opcional' }
 };
 
@@ -160,7 +192,6 @@ const BLOQUES_TEXTO = {
 
 const LOTE_GENERAL = 'Todo el campo';
 const CLAVE_ESTRUCTURA = 'braun_prod_estructura_v1';
-const CLAVE_MATRICULA = 'braun_inf_matricula';
 
 // ---------------------------------------------------------------------------
 // 2. ESTADO DEL SUBMÓDULO
@@ -204,6 +235,14 @@ function fechaCortaAR(iso) {
 function idNuevo(prefijo) {
     return prefijo + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 }
+
+// Ubicaciones (lotes, puntos de medición): lat/lon sueltos, '' si no se marcó.
+function tienePunto(lat, lon) {
+    const ok = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
+    return ok(lat) && ok(lon);
+}
+function textoPunto(lat, lon) { return Number(lat).toFixed(5) + ', ' + Number(lon).toFixed(5); }
+function urlMapa(lat, lon) { return 'https://www.google.com/maps?q=' + Number(lat) + ',' + Number(lon); }
 
 // ---------------------------------------------------------------------------
 // 3. CONTRATOS Y CAMPOS (copia local + Sheet)
@@ -267,6 +306,7 @@ async function sincronizarEstructura() {
     if (_subiendoEstructura || !navigator.onLine || typeof enviarAlBackend !== 'function') return;
     _subiendoEstructura = true;
     try {
+        await completarUbicacionesPendientes();
         const pendientes = leerEstructura();
         const subir = [
             ...pendientes.contratos.filter(c => c._synced === false && !c._error).map(c => ({ tipo: 'contrato', item: c })),
@@ -334,13 +374,15 @@ function abrirModalContrato(id) {
     contratoEnEdicion = c ? JSON.parse(JSON.stringify(c)) : null;
     document.getElementById('mc-titulo').textContent = c ? 'Editar contrato' : 'Nuevo contrato de producción';
     document.getElementById('mc-codigo').value = c ? c.Codigo || '' : '';
-    document.getElementById('mc-campania').value = c ? c.Campania || '' : '';
-    document.getElementById('mc-cultivo').value = c ? c.Cultivo || '' : '';
-    document.getElementById('mc-variedad').value = c ? c.Variedad || '' : '';
+    // Desplegables compartidos (listas.js): lo que agrega uno lo ven todos.
+    // Un contrato nuevo arranca en la campaña del último que se cargó (la más
+    // nueva de la lista puede ser la que viene, no la que se está trabajando).
+    const ultimo = leerEstructura().contratos.slice(-1)[0];
+    poblarSelectLista(document.getElementById('mc-campania'), 'campania', undefined, c ? c.Campania || '' : ((ultimo && ultimo.Campania) || ''));
+    poblarSelectLista(document.getElementById('mc-cultivo'), 'cultivo', undefined, c ? c.Cultivo || '' : '');
+    pintarVariedadesContrato(c ? c.Variedad || '' : '');
     document.getElementById('mc-observaciones').value = c ? c.Observaciones || '' : '';
     document.getElementById('mc-socio-nuevo').value = '';
-    document.getElementById('mc-cultivos').innerHTML = ((typeof ENUMS !== 'undefined' && ENUMS.cultivoCampo) || [])
-        .map(x => `<option value="${escInf(x)}">`).join('');
     document.getElementById('mc-socios').dataset.lista = JSON.stringify(c ? (c.Socios || []) : []);
     pintarSociosModal();
     const tieneCampos = !!(c && leerEstructura().campos.some(x => x.Id_Contrato === c.Id_Contrato));
@@ -350,6 +392,16 @@ function abrirModalContrato(id) {
     btnEliminar.title = tieneCampos ? 'Tiene campos: borralos primero' : '';
     document.getElementById('modal-contrato-prod').classList.add('active');
     if (!c) setTimeout(() => document.getElementById('mc-codigo').focus(), 50);
+}
+
+// Variedad depende del cultivo: con Garbanzo muestra solo las de garbanzo.
+function pintarVariedadesContrato(valor) {
+    poblarSelectLista(document.getElementById('mc-variedad'), 'variedad',
+        document.getElementById('mc-cultivo').value, valor, { sinPadre: 'Elegí primero el cultivo' });
+}
+
+function cambioCultivoContrato(select) {
+    if (cambioSelectLista(select, 'cultivo', undefined, 'cultivo')) pintarVariedadesContrato('');
 }
 
 function cerrarModalContrato() {
@@ -404,9 +456,9 @@ function guardarContratoModal() {
     const contrato = {
         Id_Contrato: id,
         Codigo: codigo,
-        Campania: document.getElementById('mc-campania').value.trim(),
-        Cultivo: document.getElementById('mc-cultivo').value.trim(),
-        Variedad: document.getElementById('mc-variedad').value.trim(),
+        Campania: valorSelectLista('mc-campania'),
+        Cultivo: valorSelectLista('mc-cultivo'),
+        Variedad: valorSelectLista('mc-variedad'),
         Socios: sociosDelModal(),
         Observaciones: document.getElementById('mc-observaciones').value.trim(),
         usuario_registro: (contratoEnEdicion && contratoEnEdicion.usuario_registro) ||
@@ -424,6 +476,11 @@ function guardarContratoModal() {
     if (i === -1) carpetaContrato = id; // recién creado: se entra directo a cargarle campos
     renderInformesCampo();
     sincronizarEstructura();
+}
+
+function valorSelectLista(id) {
+    const v = document.getElementById(id).value.trim();
+    return v === OPCION_AGREGAR ? '' : v;
 }
 
 function eliminarContratoModal() {
@@ -453,10 +510,8 @@ function abrirModalCampo(id) {
     document.getElementById('mca-titulo').textContent = c ? 'Editar campo' : 'Nuevo campo';
     document.getElementById('mca-contrato').textContent = contrato.Codigo;
     document.getElementById('mca-establecimiento').value = c ? c.Establecimiento || '' : '';
-    // Socio: se elige de los del contrato, o se escribe uno nuevo (que se suma al contrato).
-    const socios = contrato.Socios || [];
-    document.getElementById('mca-socios').innerHTML = socios.map(s => `<option value="${escInf(s)}">`).join('');
-    document.getElementById('mca-socio').value = c ? c.Socio || '' : (socios.length === 1 ? socios[0] : '');
+    document.getElementById('mca-provincia').value = c ? c.Provincia || '' : '';
+    document.getElementById('mca-localidad').value = c ? c.Localidad || '' : '';
     pintarLotesModalCampo();
     const tieneInformes = !!c;
     const btnEliminar = document.getElementById('mca-eliminar');
@@ -488,8 +543,9 @@ function pintarLotesModalCampo() {
                    oninput="setLoteModalCampo(${i},'Lote',this.value)">
             <input type="text" inputmode="decimal" value="${escInf(l.Sup_ha === undefined ? '' : numAR(l.Sup_ha))}" placeholder="ha"
                    oninput="setLoteModalCampo(${i},'Sup_ha',this.value)">
-            <input type="text" inputmode="decimal" value="${escInf(l.Dist_cm === undefined ? '' : numAR(l.Dist_cm))}" placeholder="cm"
-                   oninput="setLoteModalCampo(${i},'Dist_cm',this.value)">
+            <button type="button" class="btn-inf-ubicar${tienePunto(l.Lat, l.Lon) ? ' ubicado' : ''}" onclick="ubicarLoteModalCampo(${i})"
+                    title="${tienePunto(l.Lat, l.Lon) ? escInf(textoPunto(l.Lat, l.Lon)) : 'Marcar dónde está el lote'}">
+                <i class="fas fa-location-dot"></i></button>
             <button type="button" class="btn-inf-borrar" onclick="quitarLoteModalCampo(${i})" title="Quitar lote"><i class="fas fa-trash"></i></button>
         </div>`).join('')
         : '<p class="inf-ayuda">Sin lotes. Si el informe va a ser siempre de todo el campo, no hace falta cargarlos.</p>';
@@ -498,9 +554,8 @@ function pintarLotesModalCampo() {
 
 function agregarLoteModalCampo() {
     campoEnEdicion.Lotes = campoEnEdicion.Lotes || [];
-    // La distancia entre líneas suele ser la misma en todo el campo: se copia la del lote anterior.
-    const anterior = campoEnEdicion.Lotes[campoEnEdicion.Lotes.length - 1];
-    campoEnEdicion.Lotes.push({ Lote: '', Dist_cm: anterior && anterior.Dist_cm !== '' ? anterior.Dist_cm : undefined });
+    // La distancia entre líneas no va acá: se mide en el informe, al contar plantas.
+    campoEnEdicion.Lotes.push({ Lote: '' });
     pintarLotesModalCampo();
     const inputs = document.querySelectorAll('#mca-lotes .inf-lote-fila input:first-child');
     if (inputs.length) inputs[inputs.length - 1].focus();
@@ -536,15 +591,18 @@ function guardarCampoModal() {
         if (!n || nombres.has(n)) return false;
         nombres.add(n);
         return true;
-    }).map(l => ({ Lote: String(l.Lote).trim(), Sup_ha: l.Sup_ha, Dist_cm: l.Dist_cm }));
+    }).map(l => ({ Lote: String(l.Lote).trim(), Sup_ha: l.Sup_ha, Dist_cm: l.Dist_cm, Lat: l.Lat, Lon: l.Lon }));
 
-    const socio = document.getElementById('mca-socio').value.trim();
+    // El socio ya no se elige por campo (pedido del 29/12): los socios son del
+    // contrato. Un campo viejo que tenía uno lo conserva.
     const campo = {
         Id_Campo: id,
         Id_Contrato: contrato.Id_Contrato,
         Codigo_Contrato: contrato.Codigo,
         Establecimiento: establecimiento,
-        Socio: socio,
+        Socio: campoEnEdicion.Socio || '',
+        Provincia: document.getElementById('mca-provincia').value.trim(),
+        Localidad: document.getElementById('mca-localidad').value.trim(),
         Lotes: lotes,
         usuario_registro: campoEnEdicion.usuario_registro ||
             ((typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''),
@@ -552,18 +610,75 @@ function guardarCampoModal() {
     };
     const i = e.campos.findIndex(c => c.Id_Campo === id);
     if (i === -1) e.campos.push(campo); else e.campos[i] = campo;
-    // Un socio nuevo escrito en el campo pasa a ser socio del contrato.
-    const ct = e.contratos.find(c => c.Id_Contrato === contrato.Id_Contrato);
-    if (socio && ct && !(ct.Socios || []).some(s => s.toLowerCase() === socio.toLowerCase())) {
-        ct.Socios = (ct.Socios || []).concat([socio]);
-        ct._synced = false;
-        delete ct._error;
-    }
     guardarEstructura(e);
     cerrarModalCampo();
     if (i === -1) carpetaCampo = id;
     renderInformesCampo();
     sincronizarEstructura();
+}
+
+// Ubicación del lote: se marca en el mapa (o con el GPS, parado en el lote).
+// Con el primer lote ubicado, Provincia y Localidad se completan solas si
+// estaban vacías; si las escribió alguien a mano, no se pisan.
+function ubicarLoteModalCampo(i) {
+    const l = campoEnEdicion && campoEnEdicion.Lotes[i];
+    if (!l) return;
+    elegirPuntoEnMapa('Ubicación del lote ' + (l.Lote || ''), l.Lat, l.Lon, punto => {
+        l.Lat = punto.lat;
+        l.Lon = punto.lon;
+        pintarLotesModalCampo();
+        completarProvinciaLocalidad(punto);
+    });
+}
+
+async function completarProvinciaLocalidad(punto) {
+    const prov = document.getElementById('mca-provincia');
+    const loc = document.getElementById('mca-localidad');
+    if (prov.value.trim() && loc.value.trim()) return;
+    const u = await ubicacionDePunto(punto.lat, punto.lon);
+    if (!u) {
+        if (!prov.value.trim()) prov.placeholder = navigator.onLine ? 'No se encontró: escribila' : 'Sin señal: escribila o se completa después';
+        return;
+    }
+    if (!prov.value.trim()) prov.value = u.provincia;
+    if (!loc.value.trim()) loc.value = u.localidad;
+}
+
+// Provincia y localidad de un punto, con Georef (API oficial de datos.gob.ar,
+// gratis y sin clave). Fuera de un municipio (pasa en Córdoba) devuelve el
+// departamento. null si no hay señal o el punto no es de Argentina.
+async function ubicacionDePunto(lat, lon) {
+    if (!navigator.onLine || !tienePunto(lat, lon)) return null;
+    try {
+        const res = await fetch(`https://apis.datos.gob.ar/georef/api/ubicacion?lat=${Number(lat)}&lon=${Number(lon)}`);
+        const u = (await res.json()).ubicacion || {};
+        const provincia = u.provincia && u.provincia.nombre;
+        if (!provincia) return null;
+        return { provincia, localidad: (u.municipio && u.municipio.nombre) || (u.departamento && u.departamento.nombre) || '' };
+    } catch (err) {
+        console.warn('[informes] No se pudo averiguar la localidad:', err);
+        return null;
+    }
+}
+
+// Un campo guardado sin señal con lotes ubicados pero sin provincia: se
+// completa antes de subirlo, cuando vuelve la conexión.
+async function completarUbicacionesPendientes() {
+    const e = leerEstructura();
+    for (const c of e.campos) {
+        if (c.Provincia || c._error) continue;
+        const l = (c.Lotes || []).find(x => tienePunto(x.Lat, x.Lon));
+        if (!l) continue;
+        const u = await ubicacionDePunto(l.Lat, l.Lon);
+        if (!u) return; // sin señal o sin respuesta: se intenta la próxima vez
+        const fresco = leerEstructura();
+        const item = fresco.campos.find(x => x.Id_Campo === c.Id_Campo);
+        if (!item || item.Provincia) continue;
+        item.Provincia = u.provincia;
+        item.Localidad = item.Localidad || u.localidad;
+        item._synced = false;
+        guardarEstructura(fresco);
+    }
 }
 
 async function eliminarCampoModal() {
@@ -594,6 +709,7 @@ function abrirInformesCampo() {
     renderInformesCampo();
     if (navigator.onLine) {
         cargarEstructuraDesdeGoogle().then(sincronizarEstructura);
+        if (typeof cargarListasDesdeGoogle === 'function') cargarListasDesdeGoogle();
         cargarInformesDesdeGoogle();
     }
 }
@@ -759,6 +875,7 @@ function pintarCarpetasCampos(campos, informes) {
                 <span class="cal-carpeta-nombre"><i class="fas fa-folder"></i> ${escInf(c.Establecimiento)}</span>
                 <span class="cal-carpeta-cantidad">${delCampo.length} informe${delCampo.length === 1 ? '' : 's'}</span>
             </div>
+            ${c.Localidad || c.Provincia ? `<div class="cal-carpeta-dato"><i class="fas fa-location-dot"></i> ${escInf([c.Localidad, c.Provincia].filter(Boolean).join(', '))}</div>` : ''}
             ${c.Socio ? `<div class="cal-carpeta-dato">Socio: <b>${escInf(c.Socio)}</b></div>` : ''}
             <div class="cal-carpeta-dato">${lotes.length ? `Lotes: <b>${escInf(resumenLista(lotes, 4))}</b>` : 'Sin lotes cargados'}</div>
             <div class="cal-carpeta-dato">${ultimo ? `Último: <b>${tipoInforme(ultimo.Tipo).emoji} ${escInf(tipoInforme(ultimo.Tipo).label)}</b> · ${escInf(fechaCortaAR(ultimo.Fecha))}` : 'Sin informes todavía'}</div>
@@ -785,13 +902,15 @@ function fichaContrato(c) {
 
 function fichaCampo(c) {
     const lotes = (c.Lotes || []).map(l => {
-        const extra = [l.Sup_ha !== undefined && l.Sup_ha !== '' ? numAR(l.Sup_ha) + ' ha' : '',
-                       l.Dist_cm !== undefined && l.Dist_cm !== '' ? numAR(l.Dist_cm) + ' cm' : ''].filter(Boolean).join(' · ');
-        return `<span class="inf-lote-chip">${escInf(l.Lote)}${extra ? ` <small>${escInf(extra)}</small>` : ''}</span>`;
+        const extra = l.Sup_ha !== undefined && l.Sup_ha !== '' ? numAR(l.Sup_ha) + ' ha' : '';
+        const pin = tienePunto(l.Lat, l.Lon)
+            ? ` <a href="${urlMapa(l.Lat, l.Lon)}" target="_blank" rel="noopener" title="Ver en el mapa"><i class="fas fa-location-dot"></i></a>` : '';
+        return `<span class="inf-lote-chip">${escInf(l.Lote)}${extra ? ` <small>${escInf(extra)}</small>` : ''}${pin}</span>`;
     }).join('');
     return `<div class="inf-ficha">
         <div class="inf-ficha-datos">
-            <div><span>Socio</span><b>${escInf(c.Socio || '—')}</b></div>
+            ${c.Localidad || c.Provincia ? `<div><span>Ubicación</span><b>${escInf([c.Localidad, c.Provincia].filter(Boolean).join(', '))}</b></div>` : ''}
+            ${c.Socio ? `<div><span>Socio</span><b>${escInf(c.Socio)}</b></div>` : ''}
             <div class="inf-ficha-lotes"><span>Lotes</span>${lotes || '<b>Sin lotes cargados</b>'}</div>
         </div>
         <div class="inf-ficha-acciones">
@@ -808,7 +927,7 @@ function tiraEtapas(informes) {
     return `<div class="inf-etapas">${TIPOS_INFORME.map(t => {
         const deEtapa = informes.filter(x => x.Tipo === t.id);
         const hecha = deEtapa.length > 0;
-        if (t.extra && !hecha) return '';
+        if ((t.extra || t.retirado) && !hecha) return '';
         const ultima = hecha ? fechaCortaAR(deEtapa[0].Fecha) : '';
         return `<div class="inf-etapa${hecha ? ' hecha' : ''}">
             <span>${t.emoji} ${escInf(t.label)}</span>
@@ -895,10 +1014,8 @@ function abrirModalNuevoInforme() {
         [contrato && 'Contrato ' + contrato.Codigo, campo.Establecimiento, campo.Socio].filter(Boolean).join(' · ');
     document.getElementById('ni-fecha').value = hoyLocalISO();
     poblarResponsables(document.getElementById('ni-responsable'));
-    let matricula = '';
-    try { matricula = localStorage.getItem(CLAVE_MATRICULA) || ''; } catch (e) { /* sin localStorage */ }
-    document.getElementById('ni-matricula').value = matricula;
     nuevoInformeSel = { tipo: nuevoInformeSel.tipo || 'siembra', alcance: 'general', lotes: [] };
+    if (nuevoInformeSel.tipo === 'gira' && (campo.Lotes || []).length) nuevoInformeSel.alcance = 'lotes';
     pintarModalNuevoInforme();
     document.getElementById('modal-nuevo-informe').classList.add('active');
 }
@@ -923,9 +1040,9 @@ function poblarResponsables(select, valor) {
 function pintarModalNuevoInforme() {
     const campo = campoPorId(carpetaCampo);
     const lotes = (campo && campo.Lotes) || [];
-    document.getElementById('ni-etapas').innerHTML = TIPOS_INFORME.map(t => `
+    document.getElementById('ni-etapas').innerHTML = TIPOS_INFORME.filter(t => !t.retirado).map(t => `
         <button type="button" class="chip-tipo ${t.id === nuevoInformeSel.tipo ? 'activo' : ''}"
-                onclick="nuevoInformeSel.tipo='${t.id}'; pintarModalNuevoInforme()">${t.emoji} ${escInf(t.label)}</button>`).join('');
+                onclick="elegirEtapaNuevoInforme('${t.id}')">${t.emoji} ${escInf(t.label)}</button>`).join('');
 
     if (!lotes.length) nuevoInformeSel.alcance = 'general';
     document.getElementById('ni-alcance').innerHTML = `
@@ -946,6 +1063,14 @@ function pintarModalNuevoInforme() {
     }
 }
 
+// La gira previa mide el agua útil lote por lote: arranca en "Por lote".
+function elegirEtapaNuevoInforme(id) {
+    nuevoInformeSel.tipo = id;
+    const campo = campoPorId(carpetaCampo);
+    if (id === 'gira' && campo && (campo.Lotes || []).length) nuevoInformeSel.alcance = 'lotes';
+    pintarModalNuevoInforme();
+}
+
 function toggleLoteNuevoInforme(lote) {
     const i = nuevoInformeSel.lotes.indexOf(lote);
     if (i === -1) nuevoInformeSel.lotes.push(lote); else nuevoInformeSel.lotes.splice(i, 1);
@@ -958,7 +1083,7 @@ function distComunDelCampo(campo) {
     return dists.length && dists.every(d => d === dists[0]) ? dists[0] : '';
 }
 
-function empezarInforme() {
+async function empezarInforme() {
     const campo = campoPorId(carpetaCampo);
     if (!campo) return;
     const contrato = contratoPorId(campo.Id_Contrato) || {};
@@ -971,8 +1096,10 @@ function empezarInforme() {
     const lotes = porLote
         ? catalogo.filter(l => nuevoInformeSel.lotes.includes(l.Lote)).map(l => ({ Lote: l.Lote, dist_cm: l.Dist_cm === undefined ? '' : l.Dist_cm }))
         : [{ Lote: LOTE_GENERAL, dist_cm: distComunDelCampo(campo) }];
-    const matricula = document.getElementById('ni-matricula').value.trim();
-    try { localStorage.setItem(CLAVE_MATRICULA, matricula); } catch (e) { /* sin localStorage */ }
+    if (nuevoInformeSel.tipo === 'posemergencia' || nuevoInformeSel.tipo === 'secado') {
+        const previos = await obtenerInformesTodos();
+        lotes.forEach(l => { const ref = poblacionAnterior(previos, campo.Id_Campo, l.Lote); if (ref) l.pob_anterior = ref; });
+    }
 
     informeActual = {
         Id_Informe: 'IC-' + Date.now(),
@@ -983,12 +1110,14 @@ function empezarInforme() {
         Variedad: contrato.Variedad || '',
         Id_Campo: campo.Id_Campo,
         Establecimiento: campo.Establecimiento,
-        Socio: campo.Socio || '',
+        Provincia: campo.Provincia || '',
+        Localidad: campo.Localidad || '',
+        // Los socios son del contrato; un campo viejo puede traer el suyo.
+        Socio: campo.Socio || (contrato.Socios || []).join(', '),
         Fecha: fecha,
         Tipo: nuevoInformeSel.tipo,
         Alcance: porLote ? 'lotes' : 'general',
         Responsable: document.getElementById('ni-responsable').value,
-        Matricula: matricula,
         Lotes: lotes,
         Textos: {},
         Estado: 'Borrador',
@@ -1063,7 +1192,11 @@ function campoMedicionHtml(k, l, i) {
     const def = CAMPOS_LOTE[k];
     if (!def) return '';
     const val = l[k] === undefined ? '' : l[k];
-    if (def.tipo === 'poblacion') return poblacionHtml(l, i);
+    if (def.tipo === 'surco') return surcoHtml(l, i, def.surco);
+    if (def.tipo === 'agua_util') return aguaUtilHtml(l, i);
+    if (def.tipo === 'estadio') return estadioHtml(l, i);
+    if (def.tipo === 'componentes') return componentesHtml(l, i);
+    if (def.tipo === 'madurez') return madurezHtml(l, i);
     if (def.tipo === 'select') {
         return `<div class="form-group">
             <label>${escInf(def.label)}</label>
@@ -1105,7 +1238,11 @@ function setCampoLote(i, campo, valor) {
     // "14.3" se leía después como 143 (parseNumeroUsuario, en app.js).
     const def = CAMPOS_LOTE[campo];
     if (def && def.tipo === 'num' && String(valor).trim() !== '') valor = parseNumeroUsuario(valor);
+    if (campo === 'p100' || campo === 'rinde_est') valor = String(valor).trim() === '' ? '' : parseNumeroUsuario(valor);
     informeActual.Lotes[i][campo] = valor;
+    // El estadio decide qué conteos se piden: se vuelve a pintar el lote.
+    if (campo === 'estadio') { guardarInformeLocal(renderLotesInforme); return; }
+    if (campo === 'p100') { recalcularLote(informeActual.Lotes[i]); pintarResultadosLote(i); }
     // Al elegir el lote, se trae su distancia entre líneas para la población.
     if (campo === 'Lote') {
         const c = campoPorId(informeActual.Id_Campo);
@@ -1121,90 +1258,499 @@ function setCampoLote(i, campo, valor) {
     guardarInformeLocal();
 }
 
-// --- 7.2 Población lograda ---
-// Pablo cuenta plantas en distintos puntos (en 1 m o en 3 m de surco) y con la
-// distancia entre líneas lo lleva a plantas por hectárea:
-//   plantas/m  = promedio de los conteos ÷ metros contados
-//   plantas/ha = plantas/m × 10.000 m² ÷ distancia entre líneas (m)
-function calcularPoblacion(l) {
-    const metros = Number(l.metros_conteo) || 1;
-    const conteos = (l.conteos || []).map(Number).filter(n => !isNaN(n));
-    if (!conteos.length) return { plantas_m: '', plantas_ha: '' };
+// --- 7.2 Conteos en el surco: densidad (siembra) y población (post emergencia) ---
+// Se cuentan semillas o plantas en varios puntos, en 1 m o en 3 m de surco, y
+// con la distancia entre líneas se lleva a superficie:
+//   por metro = promedio de los conteos ÷ metros contados
+//   por m²    = por metro ÷ distancia entre líneas (m);   por ha = por m² × 10.000
+const CONTEOS_SURCO = {
+    poblacion: { label: 'Población lograda', que: 'plantas', corto: 'pl',
+                 conteos: 'conteos', metros: 'metros_conteo', porM: 'plantas_m', porHa: 'plantas_ha' },
+    densidad:  { label: 'Densidad de siembra lograda', que: 'semillas o plantas', corto: 'sem',
+                 conteos: 'dens_conteos', metros: 'dens_metros', porM: 'sem_m', porHa: 'sem_ha' }
+};
+
+function calcularSurco(l, cfg) {
+    const metros = Number(l[cfg.metros]) || 1;
+    const conteos = (l[cfg.conteos] || []).map(Number).filter(n => !isNaN(n));
+    if (!conteos.length) return { porM: '', porHa: '' };
     const porMetro = conteos.reduce((a, b) => a + b, 0) / conteos.length / metros;
     const dist = Number(l.dist_cm);
     return {
-        plantas_m: Math.round(porMetro * 10) / 10,
-        plantas_ha: dist > 0 ? Math.round(porMetro * 10000 / (dist / 100)) : ''
+        porM: Math.round(porMetro * 10) / 10,
+        porHa: dist > 0 ? Math.round(porMetro * 10000 / (dist / 100)) : ''
     };
 }
 
-function aplicarPoblacion(l) {
-    Object.assign(l, calcularPoblacion(l));
+function calcularPoblacion(l) {
+    const r = calcularSurco(l, CONTEOS_SURCO.poblacion);
+    return { plantas_m: r.porM, plantas_ha: r.porHa };
 }
 
-function textoPoblacion(l) {
-    if (l.plantas_m === '' || l.plantas_m === undefined) return 'Cargá los conteos para calcular la población.';
-    return `${numAR(l.plantas_m)} plantas/m` + (l.plantas_ha !== '' && l.plantas_ha !== undefined
-        ? ` · ${numAR(l.plantas_ha)} plantas/ha` : ' · falta la distancia entre líneas para las plantas/ha');
+function aplicarPoblacion(l) { recalcularLote(l); }
+
+function textoSurco(l, cfg) {
+    const m = l[cfg.porM], ha = l[cfg.porHa];
+    if (m === '' || m === undefined) return 'Cargá los conteos de cada punto.';
+    return `${numAR(m)} ${cfg.corto}/m` + (ha !== '' && ha !== undefined
+        ? ` · ${numAR(Math.round(ha / 1000) / 10)} ${cfg.corto}/m² · ${numAR(ha)} ${cfg.corto}/ha`
+        : ' · falta la distancia entre líneas');
 }
 
-function inputConteo(i, valor) {
-    return `<input type="text" inputmode="numeric" class="inf-pob-conteo" value="${escInf(valor === undefined ? '' : numAR(valor))}"
-                   placeholder="${valor === undefined ? '+' : ''}" oninput="setConteo(${i})">`;
+// Promedio con `dec` decimales, o '' si no hay valores.
+function prom(valores, dec) {
+    const v = (valores || []).map(Number).filter(n => !isNaN(n));
+    if (!v.length) return '';
+    const f = Math.pow(10, dec === undefined ? 1 : dec);
+    return Math.round(v.reduce((a, b) => a + b, 0) / v.length * f) / f;
 }
 
-function poblacionHtml(l, i) {
-    const metros = Number(l.metros_conteo) || 1;
-    const conteos = l.conteos || [];
+// Todo lo que se calcula en un lote, de una vez.
+function recalcularLote(l) {
+    // Sin lista de conteos no se toca: la densidad de los informes viejos se
+    // cargaba a mano (sem_m) y tiene que seguir apareciendo.
+    [CONTEOS_SURCO.poblacion, CONTEOS_SURCO.densidad].forEach(cfg => {
+        if (!Array.isArray(l[cfg.conteos])) return;
+        const r = calcularSurco(l, cfg);
+        l[cfg.porM] = r.porM;
+        l[cfg.porHa] = r.porHa;
+    });
+    if ((l.vainas_conteos || []).length) l.vainas_planta = prom(l.vainas_conteos, 1);
+    if ((l.granos_conteos || []).length) l.granos_vaina = prom(l.granos_conteos, 2);
+    l.rinde_calc = calcularRinde(l);
+    if ((l.madurez || []).length) l.madurez_pct = calcularMadurez(l).pct;
+}
+
+// Lista de conteos que crece sola: al llenar el último aparece uno vacío.
+function inputConteo(i, clave, valor) {
+    return `<input type="text" inputmode="decimal" class="inf-pob-conteo" value="${escInf(valor === undefined ? '' : numAR(valor))}"
+                   placeholder="${valor === undefined ? '+' : ''}" oninput="setConteos(${i},'${clave}')">`;
+}
+
+function listaConteosHtml(i, clave, valores) {
+    return `<div class="inf-pob-conteos" id="cnt-${clave}-${i}">${(valores || []).map(v => inputConteo(i, clave, v)).join('')}${inputConteo(i, clave)}</div>`;
+}
+
+// Se actualiza en el lugar, sin volver a pintar: si no, el teclado se cierra
+// cada vez que se pasa al conteo siguiente.
+function setConteos(i, clave) {
+    const l = informeActual && informeActual.Lotes[i];
+    const caja = document.getElementById(`cnt-${clave}-${i}`);
+    if (!l || !caja) return;
+    const inputs = Array.from(caja.querySelectorAll('input'));
+    l[clave] = inputs.map(x => x.value.trim()).filter(v => v !== '').map(parseNumeroUsuario);
+    if (inputs[inputs.length - 1].value.trim() !== '') caja.insertAdjacentHTML('beforeend', inputConteo(i, clave));
+    recalcularLote(l);
+    pintarResultadosLote(i);
+    guardarInformeLocal();
+}
+
+function pintarResultadosLote(i) {
+    const l = informeActual && informeActual.Lotes[i];
+    if (!l) return;
+    const poner = (id, texto) => { const el = document.getElementById(id); if (el) el.textContent = texto; };
+    poner('res-poblacion-' + i, textoSurco(l, CONTEOS_SURCO.poblacion));
+    poner('res-densidad-' + i, textoSurco(l, CONTEOS_SURCO.densidad));
+    poner('res-componentes-' + i, textoComponentes(l));
+    poner('res-madurez-' + i, textoMadurez(l));
+    const rinde = document.getElementById('rinde-' + i);
+    if (rinde) rinde.placeholder = l.rinde_calc !== '' ? numAR(l.rinde_calc) : '0';
+}
+
+function surcoHtml(l, i, tipo) {
+    const cfg = CONTEOS_SURCO[tipo];
+    const metros = Number(l[cfg.metros]) || 1;
     return `<div class="inf-poblacion">
-        <label>Población lograda</label>
+        <label>${escInf(cfg.label)}</label>
         <div class="inf-pob-opciones">
-            <span>Contando plantas en</span>
+            <span>Contando ${cfg.que} en</span>
             <div class="cal-vista-toggle">
-                <button type="button" class="${metros === 1 ? 'activo' : ''}" onclick="setMetrosConteo(${i},1)">1 m</button>
-                <button type="button" class="${metros === 3 ? 'activo' : ''}" onclick="setMetrosConteo(${i},3)">3 m</button>
+                <button type="button" class="${metros === 1 ? 'activo' : ''}" onclick="setMetrosSurco(${i},'${tipo}',1)">1 m</button>
+                <button type="button" class="${metros === 3 ? 'activo' : ''}" onclick="setMetrosSurco(${i},'${tipo}',3)">3 m</button>
             </div>
             <span>a</span>
             <input type="text" inputmode="decimal" class="inf-pob-dist" value="${escInf(l.dist_cm === undefined || l.dist_cm === '' ? '' : numAR(l.dist_cm))}"
                    placeholder="52" oninput="setDistLote(${i}, this.value)">
             <span>cm entre líneas</span>
         </div>
-        <div class="inf-pob-conteos" id="pob-conteos-${i}">
-            ${conteos.map(c => inputConteo(i, c)).join('')}${inputConteo(i)}
-        </div>
-        <div class="inf-pob-resultado" id="pob-res-${i}">${escInf(textoPoblacion(l))}</div>
+        ${listaConteosHtml(i, cfg.conteos, l[cfg.conteos])}
+        <div class="inf-pob-resultado" id="res-${tipo}-${i}">${escInf(textoSurco(l, cfg))}</div>
     </div>`;
-}
-
-// Se actualiza en el lugar, sin volver a pintar: si no, el teclado se cierra
-// cada vez que se pasa al conteo siguiente.
-function setConteo(i) {
-    const l = informeActual && informeActual.Lotes[i];
-    const caja = document.getElementById('pob-conteos-' + i);
-    if (!l || !caja) return;
-    const inputs = Array.from(caja.querySelectorAll('input'));
-    l.conteos = inputs.map(x => x.value.trim()).filter(v => v !== '').map(parseNumeroUsuario);
-    aplicarPoblacion(l);
-    if (inputs[inputs.length - 1].value.trim() !== '') caja.insertAdjacentHTML('beforeend', inputConteo(i));
-    document.getElementById('pob-res-' + i).textContent = textoPoblacion(l);
-    guardarInformeLocal();
 }
 
 function setDistLote(i, valor) {
     const l = informeActual && informeActual.Lotes[i];
     if (!l) return;
     l.dist_cm = String(valor).trim() === '' ? '' : parseNumeroUsuario(valor);
-    aplicarPoblacion(l);
-    document.getElementById('pob-res-' + i).textContent = textoPoblacion(l);
+    recalcularLote(l);
+    pintarResultadosLote(i);
     guardarInformeLocal();
 }
 
-function setMetrosConteo(i, metros) {
+function setMetrosSurco(i, tipo, metros) {
     const l = informeActual && informeActual.Lotes[i];
     if (!l) return;
-    l.metros_conteo = metros;
-    aplicarPoblacion(l);
+    l[CONTEOS_SURCO[tipo].metros] = metros;
+    recalcularLote(l);
     guardarInformeLocal(renderLotesInforme);
+}
+
+// --- 7.2' Estado fenológico (escala según el cultivo) ---
+function opcionesEstadio(cultivo) {
+    return /garbanzo/i.test(cultivo || '') ? ESTADIOS_GARBANZO : ESTADIOS.map(c => [c, '']);
+}
+
+function textoEstadio(codigo, cultivo) {
+    const e = opcionesEstadio(cultivo).find(x => x[0] === codigo);
+    return e && e[1] ? `${codigo} — ${e[1]}` : String(codigo || '');
+}
+
+// R3 → 3; cualquier estadio vegetativo → 0.
+function nivelReproductivo(codigo) {
+    const m = /^R(\d)/.exec(String(codigo || ''));
+    return m ? Number(m[1]) : 0;
+}
+
+function estadioHtml(l, i) {
+    const cultivo = informeActual && informeActual.Cultivo;
+    const opciones = opcionesEstadio(cultivo);
+    const val = l.estadio || '';
+    return `<div class="form-group">
+        <label>Estado fenológico</label>
+        <select onchange="setCampoLote(${i},'estadio',this.value)">
+            <option value="">—</option>
+            ${opciones.map(o => `<option value="${escInf(o[0])}" ${o[0] === val ? 'selected' : ''}>${escInf(textoEstadio(o[0], cultivo))}</option>`).join('')}
+            ${val && !opciones.some(o => o[0] === val) ? `<option selected>${escInf(val)}</option>` : ''}
+        </select>
+        ${/garbanzo/i.test(cultivo || '') ? '<small class="inf-ayuda">Escala de garbanzo: los nudos se cuentan en el tallo principal.</small>' : ''}</div>`;
+}
+
+// --- 7.2'' Componentes del rinde (vainas, granos, peso de 100 granos) ---
+// Rinde (kg/ha) = plantas/m² × vainas/planta × granos/vaina × peso de 100 granos (g) ÷ 100 × 10
+// ("El cultivo de garbanzo en Argentina", pág. 106). La app lo propone y el
+// agrónomo lo puede corregir a mano. Si en esta visita no se contaron plantas,
+// se usa la última población medida en el lote (pob_anterior).
+function poblacionParaRinde(l) {
+    if (l.plantas_ha !== undefined && l.plantas_ha !== '') return { plantas_ha: Number(l.plantas_ha), fecha: '' };
+    return l.pob_anterior && l.pob_anterior.plantas_ha ? l.pob_anterior : null;
+}
+
+function calcularRinde(l) {
+    const pob = poblacionParaRinde(l);
+    const vp = Number(l.vainas_planta), gv = Number(l.granos_vaina), p100 = Number(l.p100);
+    if (!pob || !(vp > 0) || !(gv > 0) || !(p100 > 0)) return '';
+    return Math.round(pob.plantas_ha * vp * gv * p100 / 100000 / 10) * 10;
+}
+
+function faltanParaRinde(l) {
+    const f = [];
+    if (!poblacionParaRinde(l)) f.push('la población');
+    if (!(Number(l.vainas_planta) > 0)) f.push('vainas por planta');
+    if (!(Number(l.granos_vaina) > 0)) f.push('granos por vaina');
+    if (!(Number(l.p100) > 0)) f.push('el peso de 100 granos');
+    return f;
+}
+
+function textoComponentes(l) {
+    const partes = [];
+    const nv = (l.vainas_conteos || []).length, ng = (l.granos_conteos || []).length;
+    if (l.vainas_planta !== undefined && l.vainas_planta !== '') partes.push(`${numAR(l.vainas_planta)} vainas/planta${nv ? ` (${nv} planta${nv === 1 ? '' : 's'})` : ''}`);
+    if (l.granos_vaina !== undefined && l.granos_vaina !== '') partes.push(`${numAR(l.granos_vaina)} granos/vaina${ng ? ` (${ng} vaina${ng === 1 ? '' : 's'})` : ''}`);
+    if (l.rinde_calc !== undefined && l.rinde_calc !== '') {
+        const pob = poblacionParaRinde(l);
+        partes.push(`Rinde por componentes: ${numAR(l.rinde_calc)} kg/ha` + (pob && pob.fecha ? ` (con la población del ${fechaCortaAR(pob.fecha)})` : ''));
+    } else {
+        const f = faltanParaRinde(l);
+        if (f.length < 4) partes.push('Para el rinde falta: ' + f.join(', '));
+    }
+    return partes.join(' · ') || 'Cargá los conteos.';
+}
+
+function componentesHtml(l, i) {
+    const enSecado = informeActual && informeActual.Tipo === 'secado';
+    const nivel = enSecado ? 9 : nivelReproductivo(l.estadio);
+    if (nivel < 3) {
+        return `<p class="inf-ayuda inf-componentes-ayuda"><i class="fas fa-circle-info"></i>
+            Desde <b>R3</b> (inicio de formación de vainas) se habilita el conteo de vainas, y desde <b>R5</b> (formación de semilla)
+            el de granos por vaina y el rinde estimado.</p>`;
+    }
+    const conGranos = nivel >= 5;
+    return `<div class="inf-poblacion">
+            <label>Vainas por planta</label>
+            <small class="inf-ayuda">Un conteo por planta: contá varias plantas del lote.</small>
+            ${listaConteosHtml(i, 'vainas_conteos', l.vainas_conteos)}
+        </div>
+        ${conGranos ? `<div class="inf-poblacion">
+            <label>Granos por vaina</label>
+            <small class="inf-ayuda">Un conteo por vaina abierta.</small>
+            ${listaConteosHtml(i, 'granos_conteos', l.granos_conteos)}
+        </div>
+        <div class="form-group">
+            <label>Peso de 100 granos (g)</label>
+            <input type="text" inputmode="decimal" value="${escInf(l.p100 === undefined || l.p100 === '' ? '' : numAR(l.p100))}"
+                   placeholder="Ej. 45" onchange="setCampoLote(${i},'p100',this.value)">
+        </div>
+        <div class="form-group">
+            <label>Rinde estimado (kg/ha)</label>
+            <input type="text" inputmode="decimal" id="rinde-${i}" value="${escInf(l.rinde_est === undefined || l.rinde_est === '' ? '' : numAR(l.rinde_est))}"
+                   placeholder="${l.rinde_calc !== undefined && l.rinde_calc !== '' ? numAR(l.rinde_calc) : '0'}" onchange="setCampoLote(${i},'rinde_est',this.value)">
+            <small class="inf-ayuda">Vacío = el calculado por componentes. Escribí otro si tu criterio dice otra cosa.</small>
+        </div>` : ''}
+        <div class="inf-pob-resultado inf-componentes-res" id="res-componentes-${i}">${escInf(textoComponentes(l))}</div>`;
+}
+
+// --- 7.2''' Conteo de madurez (secado) ---
+// Por muestra: vainas verdes, maduras verdes y maduras secas.
+//   % de madurez = (maduras verdes + maduras secas) ÷ vainas totales
+function calcularMadurez(l) {
+    const t = { v: 0, mv: 0, ms: 0 };
+    (l.madurez || []).forEach(m => ['v', 'mv', 'ms'].forEach(c => { t[c] += Number(m[c]) || 0; }));
+    const total = t.v + t.mv + t.ms;
+    return Object.assign(t, { total, pct: total ? Math.round((t.mv + t.ms) / total * 100) : '' });
+}
+
+function textoMadurez(l) {
+    const m = calcularMadurez(l);
+    if (!m.total) return 'Cargá las vainas de cada muestra.';
+    return `% de madurez: ${m.pct}% (${numAR(m.total)} vainas: ${numAR(m.v)} verdes · ${numAR(m.mv)} maduras verdes · ${numAR(m.ms)} maduras secas)`;
+}
+
+function madurezHtml(l, i) {
+    const filas = (l.madurez && l.madurez.length) ? l.madurez : [{}];
+    const celda = (m, j, c) => `<input type="text" inputmode="numeric" value="${escInf(m[c] === undefined || m[c] === '' ? '' : numAR(m[c]))}"
+                   placeholder="0" oninput="setMadurez(${i},${j},'${c}',this.value)">`;
+    return `<div class="inf-poblacion">
+        <label>Conteo de madurez</label>
+        <div class="inf-mad-fila inf-mad-cab"><span></span><span>Verdes</span><span>Maduras verdes</span><span>Maduras secas</span><span></span></div>
+        ${filas.map((m, j) => `<div class="inf-mad-fila">
+            <span class="inf-au-num">${j + 1}</span>${celda(m, j, 'v')}${celda(m, j, 'mv')}${celda(m, j, 'ms')}
+            <button type="button" class="btn-inf-borrar" onclick="quitarMadurez(${i},${j})" title="Quitar muestra"><i class="fas fa-trash"></i></button>
+        </div>`).join('')}
+        <button type="button" class="btn-inf-agregar" onclick="agregarMadurez(${i})"><i class="fas fa-plus"></i> Muestra</button>
+        <div class="inf-pob-resultado" id="res-madurez-${i}">${escInf(textoMadurez(l))}</div>
+    </div>`;
+}
+
+function filasMadurez(i) {
+    const l = informeActual && informeActual.Lotes[i];
+    if (!l) return null;
+    l.madurez = l.madurez || [];
+    if (!l.madurez.length) l.madurez.push({});
+    return l;
+}
+
+function setMadurez(i, j, c, valor) {
+    const l = filasMadurez(i);
+    if (!l || !l.madurez[j]) return;
+    l.madurez[j][c] = String(valor).trim() === '' ? '' : parseNumeroUsuario(valor);
+    recalcularLote(l);
+    pintarResultadosLote(i);
+    guardarInformeLocal();
+}
+
+function agregarMadurez(i) {
+    const l = filasMadurez(i);
+    if (!l) return;
+    l.madurez.push({});
+    guardarInformeLocal(renderLotesInforme);
+}
+
+function quitarMadurez(i, j) {
+    const l = filasMadurez(i);
+    if (!l) return;
+    l.madurez.splice(j, 1);
+    recalcularLote(l);
+    guardarInformeLocal(renderLotesInforme);
+}
+
+// Última población medida en ese lote (en un informe anterior del campo), para
+// el rinde por componentes: en R6 nadie vuelve a contar plantas.
+function poblacionAnterior(informes, idCampo, lote) {
+    const delCampo = (informes || []).filter(x => x.Id_Campo === idCampo)
+        .sort((a, b) => String(b.Fecha || '').localeCompare(String(a.Fecha || '')));
+    for (const inf of delCampo) {
+        const lotes = inf.Lotes || [];
+        const l = lotes.find(x => x.Lote === lote) || (lotes.length === 1 && lotes[0].Lote === LOTE_GENERAL ? lotes[0] : null);
+        if (l && Number(l.plantas_ha) > 0) return { plantas_ha: Number(l.plantas_ha), fecha: inf.Fecha || '' };
+    }
+    return null;
+}
+
+// --- 7.2 bis Agua útil (gira previa) ---
+// Se mide en varios puntos del lote, en mm o en %, y cada punto puede llevar
+// su ubicación. El informe dice el promedio y los valores de cada punto.
+function calcularAguaUtil(l) {
+    const vals = (l.au_puntos || []).map(p => p.v).filter(v => v !== '' && v !== undefined && !isNaN(Number(v))).map(Number);
+    return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 10) / 10 : '';
+}
+
+function textoAguaUtil(l) {
+    const n = (l.au_puntos || []).filter(p => p.v !== '' && p.v !== undefined).length;
+    if (l.au_prom === '' || l.au_prom === undefined) return 'Cargá la medición de cada punto.';
+    return `Promedio: ${conUnidad(numAR(l.au_prom), l.au_unidad || 'mm')} (${n} punto${n === 1 ? '' : 's'})`;
+}
+
+function filaPuntoAU(i, j, p, unidad) {
+    const ubicado = tienePunto(p.lat, p.lon);
+    return `<div class="inf-au-fila">
+        <span class="inf-au-num">${j + 1}</span>
+        <input type="text" inputmode="decimal" value="${escInf(p.v === undefined || p.v === '' ? '' : numAR(p.v))}"
+               placeholder="${unidad}" oninput="setValorAU(${i},${j},this.value)">
+        <button type="button" class="btn-inf-ubicar${ubicado ? ' ubicado' : ''}" onclick="ubicarPuntoAU(${i},${j})"
+                title="${ubicado ? escInf(textoPunto(p.lat, p.lon)) : 'Marcar dónde se midió'}"><i class="fas fa-location-dot"></i></button>
+        <button type="button" class="btn-inf-borrar" onclick="quitarPuntoAU(${i},${j})" title="Quitar punto"><i class="fas fa-trash"></i></button>
+    </div>`;
+}
+
+function aguaUtilHtml(l, i) {
+    const unidad = l.au_unidad || 'mm';
+    // Siempre hay al menos una fila para cargar: el primer punto no pide tocar "+ Punto".
+    const puntos = (l.au_puntos && l.au_puntos.length) ? l.au_puntos : [{ v: '' }];
+    return `<div class="inf-poblacion">
+        <label>Agua útil</label>
+        <div class="inf-pob-opciones">
+            <span>Medida en</span>
+            <div class="cal-vista-toggle">
+                <button type="button" class="${unidad === 'mm' ? 'activo' : ''}" onclick="setUnidadAU(${i},'mm')">mm</button>
+                <button type="button" class="${unidad === '%' ? 'activo' : ''}" onclick="setUnidadAU(${i},'%')">%</button>
+            </div>
+        </div>
+        <div class="inf-au-puntos">${puntos.map((p, j) => filaPuntoAU(i, j, p, unidad)).join('')}</div>
+        <button type="button" class="btn-inf-agregar" onclick="agregarPuntoAU(${i})"><i class="fas fa-plus"></i> Punto</button>
+        <div class="inf-pob-resultado" id="au-res-${i}">${escInf(textoAguaUtil(l))}</div>
+    </div>`;
+}
+
+function puntosAU(i) {
+    const l = informeActual && informeActual.Lotes[i];
+    if (!l) return null;
+    l.au_puntos = l.au_puntos || [];
+    if (!l.au_puntos.length) l.au_puntos.push({ v: '' });
+    return l;
+}
+
+// Sin re-render: el teclado no se cierra mientras se cargan los valores.
+function setValorAU(i, j, valor) {
+    const l = puntosAU(i);
+    if (!l || !l.au_puntos[j]) return;
+    l.au_puntos[j].v = String(valor).trim() === '' ? '' : parseNumeroUsuario(valor);
+    l.au_prom = calcularAguaUtil(l);
+    document.getElementById('au-res-' + i).textContent = textoAguaUtil(l);
+    guardarInformeLocal();
+}
+
+function setUnidadAU(i, unidad) {
+    const l = puntosAU(i);
+    if (!l) return;
+    l.au_unidad = unidad;
+    guardarInformeLocal(renderLotesInforme);
+}
+
+function agregarPuntoAU(i) {
+    const l = puntosAU(i);
+    if (!l) return;
+    l.au_puntos.push({ v: '' });
+    guardarInformeLocal(() => {
+        renderLotesInforme();
+        const inputs = document.querySelectorAll('#ia-lotes .inf-lote-card')[i].querySelectorAll('.inf-au-fila input');
+        if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+}
+
+function quitarPuntoAU(i, j) {
+    const l = puntosAU(i);
+    if (!l) return;
+    l.au_puntos.splice(j, 1);
+    l.au_prom = calcularAguaUtil(l);
+    guardarInformeLocal(renderLotesInforme);
+}
+
+// El mapa arranca en el lote (si se ubicó al crear el campo): se mide adentro.
+function ubicarPuntoAU(i, j) {
+    const l = puntosAU(i);
+    if (!l || !l.au_puntos[j]) return;
+    const p = l.au_puntos[j];
+    const c = campoPorId(informeActual.Id_Campo);
+    const delCatalogo = ((c && c.Lotes) || []).find(x => x.Lote === l.Lote) || {};
+    elegirPuntoEnMapa(`Punto ${j + 1}${l.Lote && l.Lote !== LOTE_GENERAL ? ' — lote ' + l.Lote : ''}`, p.lat, p.lon, punto => {
+        p.lat = punto.lat;
+        p.lon = punto.lon;
+        guardarInformeLocal(renderLotesInforme);
+    }, { lat: delCatalogo.Lat, lon: delCatalogo.Lon });
+}
+
+// --- 7.2 ter Marcar un punto en el mapa ---
+// Un solo mapa para todo (lotes y puntos de medición). Sin señal no hay mapa
+// (las imágenes satelitales vienen de internet), pero "Mi ubicación" anda
+// igual: el GPS del celular no necesita señal.
+const puntoMapa = { mapa: null, marcador: null, punto: null, alElegir: null };
+
+function elegirPuntoEnMapa(titulo, lat, lon, alElegir, centro) {
+    puntoMapa.alElegir = alElegir;
+    puntoMapa.punto = tienePunto(lat, lon) ? { lat: Number(lat), lon: Number(lon) } : null;
+    document.getElementById('pm-titulo').textContent = titulo || 'Marcar ubicación';
+    document.getElementById('modal-punto-mapa').classList.add('active');
+    const div = document.getElementById('pm-mapa');
+    const hayMapa = typeof L !== 'undefined' && navigator.onLine;
+    div.classList.toggle('hidden', !hayMapa);
+    if (hayMapa) {
+        if (!puntoMapa.mapa) {
+            const satelite = L.tileLayer(typeof TILES_SATELITE !== 'undefined' ? TILES_SATELITE
+                : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 });
+            const capas = { 'Satélite': satelite };
+            if (typeof TILES_CALLES !== 'undefined') capas['Calles'] = L.tileLayer(TILES_CALLES, { maxZoom: 19 });
+            puntoMapa.mapa = L.map('pm-mapa', { center: [-28, -62], zoom: 5, layers: [satelite] });
+            L.control.layers(capas, null, { position: 'topright' }).addTo(puntoMapa.mapa);
+            puntoMapa.mapa.on('click', ev => marcarPuntoMapa(ev.latlng.lat, ev.latlng.lng));
+        }
+        // El div estaba oculto: Leaflet tiene que volver a medirlo.
+        setTimeout(() => {
+            puntoMapa.mapa.invalidateSize();
+            const c = puntoMapa.punto || (centro && tienePunto(centro.lat, centro.lon) ? { lat: Number(centro.lat), lon: Number(centro.lon) } : null);
+            if (c) puntoMapa.mapa.setView([c.lat, c.lon], 15); else puntoMapa.mapa.setView([-28, -62], 5);
+        }, 60);
+    }
+    pintarPuntoMapa(hayMapa ? '' : 'Sin señal no se ve el mapa: parate en el lugar y tocá “Mi ubicación”.');
+}
+
+function marcarPuntoMapa(lat, lon, precision) {
+    puntoMapa.punto = { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 };
+    pintarPuntoMapa(precision ? `Precisión ±${Math.round(precision)} m` : '');
+}
+
+function pintarPuntoMapa(extra) {
+    const p = puntoMapa.punto;
+    if (puntoMapa.mapa) {
+        if (p && !puntoMapa.marcador) puntoMapa.marcador = L.marker([p.lat, p.lon]).addTo(puntoMapa.mapa);
+        else if (p) puntoMapa.marcador.setLatLng([p.lat, p.lon]);
+        else if (puntoMapa.marcador) { puntoMapa.marcador.remove(); puntoMapa.marcador = null; }
+    }
+    document.getElementById('pm-coords').textContent =
+        [p ? '📍 ' + textoPunto(p.lat, p.lon) : 'Sin punto marcado', extra].filter(Boolean).join(' · ');
+    document.getElementById('pm-usar').disabled = !p;
+}
+
+function puntoMapaMiUbicacion() {
+    if (!navigator.geolocation) { pintarPuntoMapa('Este dispositivo no tiene GPS'); return; }
+    pintarPuntoMapa('Buscando tu ubicación…');
+    navigator.geolocation.getCurrentPosition(pos => {
+        marcarPuntoMapa(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+        if (puntoMapa.mapa && navigator.onLine) puntoMapa.mapa.setView([puntoMapa.punto.lat, puntoMapa.punto.lon], 16);
+    }, err => {
+        pintarPuntoMapa(err && err.code === 1 ? 'Sin permiso de ubicación: habilitalo en el navegador' : 'No se pudo obtener la ubicación');
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+}
+
+function usarPuntoMapa() {
+    const p = puntoMapa.punto;
+    const alElegir = puntoMapa.alElegir;
+    cerrarPuntoMapa();
+    if (p && alElegir) alElegir(p);
+}
+
+function cerrarPuntoMapa() {
+    document.getElementById('modal-punto-mapa').classList.remove('active');
+    puntoMapa.alElegir = null;
 }
 
 // --- 7.3 Bloques narrados ---
@@ -1233,7 +1779,7 @@ function renderBloquesTexto() {
         return `<div class="inf-bloque">
             <div class="inf-bloque-header">
                 <h3>${def.emoji} ${escInf(def.label)}</h3>
-                ${hayVoz ? `<button type="button" class="btn-inf-voz" onclick="dictarBloque('${k}', this)" title="Dictar">
+                ${hayVoz ? `<button type="button" class="btn-inf-voz" data-bloque="${k}" onclick="dictarBloque('${k}', this)">
                     <i class="fas fa-microphone"></i></button>` : ''}
             </div>
             ${desplegable}
@@ -1243,7 +1789,22 @@ function renderBloquesTexto() {
                       onchange="setTextoBloque('${k}', this.value)">${escInf(estado.texto)}</textarea>
         </div>`;
     }).join('');
+    actualizarBotonesVoz();
+    marcarBotonDictado();
 }
+
+// Sin señal el dictado no puede andar (ver dictarBloque): el micrófono queda
+// bloqueado y avisa por qué. Se actualiza solo cuando la señal va y viene.
+function actualizarBotonesVoz() {
+    const conSenal = navigator.onLine;
+    document.querySelectorAll('.btn-inf-voz').forEach(b => {
+        b.disabled = !conSenal;
+        b.classList.toggle('sin-senal', !conSenal);
+        b.title = conSenal ? 'Dictar' : 'Sin señal: el dictado no funciona. Escribilo o usá las frases.';
+    });
+}
+window.addEventListener('online', actualizarBotonesVoz);
+window.addEventListener('offline', actualizarBotonesVoz);
 
 function estadoBloque(k) {
     informeActual.Textos = informeActual.Textos || {};
@@ -1274,26 +1835,93 @@ function setTextoBloque(k, valor) {
 }
 
 // Dictado por voz. Necesita señal (el reconocimiento corre en el servidor del
-// navegador), así que es un extra: sin internet los chips y el teclado siguen.
+// navegador), así que es un extra: sin internet el botón queda bloqueado y
+// siguen los chips y el teclado.
+// Se toca una vez para empezar y otra para terminar. Antes cortaba en la
+// primera pausa (prueba del 29/12): el navegador da por terminada la frase
+// cuando uno se calla un segundo. Ahora, si se corta solo, vuelve a escuchar
+// hasta que se toque el botón. En Android el modo continuo repite frases
+// (falla conocida de Chrome): ahí se escucha de a una frase y se reanuda.
+let dictadoActivo = null;   // { rec, k, texto, sigue }
+
 function dictarBloque(k, boton) {
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Rec) return;
-    const rec = new Rec();
-    rec.lang = 'es-AR';
-    rec.interimResults = false;
-    rec.continuous = false;
-    boton.classList.add('grabando');
-    rec.onresult = function (ev) {
-        const texto = ev.results[0][0].transcript;
-        const ta = document.getElementById('txt-bloque-' + k);
-        const nuevo = (ta.value ? ta.value.trim() + ' ' : '') + texto;
-        ta.value = nuevo;
-        setTextoBloque(k, nuevo);
+    if (dictadoActivo) {
+        const mismo = dictadoActivo.k === k;
+        detenerDictado();
+        if (mismo) return;
+    }
+    if (!navigator.onLine) { actualizarBotonesVoz(); return; }
+    const ta = document.getElementById('txt-bloque-' + k);
+    const d = { k, texto: ta ? ta.value.trim() : '', sigue: true, rec: new Rec() };
+    const continuo = !/Android/i.test(navigator.userAgent || '');
+    d.rec.lang = 'es-AR';
+    d.rec.interimResults = true;
+    d.rec.continuous = continuo;
+    dictadoActivo = d;
+    marcarBotonDictado();
+
+    d.rec.onresult = function (ev) {
+        let enCurso = '';
+        for (let r = ev.resultIndex; r < ev.results.length; r++) {
+            const t = ev.results[r][0].transcript;
+            if (ev.results[r].isFinal) d.texto = juntarDictado(d.texto, t);
+            else enCurso += t;
+        }
+        const area = document.getElementById('txt-bloque-' + k);
+        if (area) area.value = juntarDictado(d.texto, enCurso);
+        setTextoBloque(k, d.texto);
     };
-    rec.onerror = function () { alert('No se pudo escuchar. Probá de nuevo o escribilo.'); };
-    rec.onend = function () { boton.classList.remove('grabando'); };
-    rec.start();
+    d.rec.onerror = function (ev) {
+        if (ev.error === 'no-speech' || ev.error === 'aborted') return; // silencio: sigue escuchando
+        d.sigue = false;
+        if (ev.error === 'network') {
+            alert('📵 Se cortó la señal: el dictado necesita internet.\n\nEscribilo o usá las frases.');
+            actualizarBotonesVoz();
+        } else if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+            alert('🎤 El navegador no deja usar el micrófono. Habilitalo en los permisos del sitio.');
+        } else {
+            alert('No se pudo escuchar. Probá de nuevo o escribilo.');
+        }
+    };
+    d.rec.onend = function () {
+        if (dictadoActivo === d && d.sigue && navigator.onLine) {
+            try { d.rec.start(); return; } catch (e) { /* no se pudo reanudar: se termina */ }
+        }
+        if (dictadoActivo === d) dictadoActivo = null;
+        const area = document.getElementById('txt-bloque-' + k);
+        if (area) area.value = d.texto;
+        marcarBotonDictado();
+    };
+    d.rec.start();
 }
+
+function detenerDictado() {
+    const d = dictadoActivo;
+    if (!d) return;
+    d.sigue = false;
+    dictadoActivo = null;
+    try { d.rec.stop(); } catch (e) { /* ya estaba parado */ }
+    marcarBotonDictado();
+}
+
+function juntarDictado(a, b) {
+    b = String(b || '').trim();
+    if (!b) return a;
+    return a ? a.replace(/\s+$/, '') + ' ' + b : b;
+}
+
+// Los bloques se vuelven a pintar al tocar un chip: el botón se busca de nuevo.
+function marcarBotonDictado() {
+    document.querySelectorAll('.btn-inf-voz').forEach(b => {
+        const activo = !!(dictadoActivo && b.dataset.bloque === dictadoActivo.k);
+        b.classList.toggle('grabando', activo);
+        if (navigator.onLine) b.title = activo ? 'Escuchando… tocá para terminar' : 'Dictar';
+    });
+}
+window.addEventListener('offline', detenerDictado);
+document.addEventListener('visibilitychange', () => { if (document.hidden) detenerDictado(); });
 
 // ---------------------------------------------------------------------------
 // 8. MEDIA (foto / video / audio)
@@ -1466,6 +2094,7 @@ function generarMensajeInforme(inf) {
     L.push(`👇🏻 CTTO ${inf.Codigo || ''}`);
     if (inf.Socio) L.push(`🤝 Socio: ${inf.Socio}`);
     if (inf.Establecimiento) L.push(`🏡 Establecimiento: ${inf.Establecimiento}`);
+    if (inf.Localidad || inf.Provincia) L.push(`📍 ${[inf.Localidad, inf.Provincia].filter(Boolean).join(', ')}`);
     L.push(`📅 ${fechaCortaAR(inf.Fecha)}`);
     L.push('');
     L.push(`${t.emoji} ${t.titulo}${inf.Cultivo ? ' — ' + inf.Cultivo : ''}`);
@@ -1473,7 +2102,7 @@ function generarMensajeInforme(inf) {
 
     // Mediciones: una tarjeta por lote, o una sola si es de todo el campo
     (inf.Lotes || []).filter(l => l.Lote).forEach(l => {
-        const lineas = t.camposLote.map(k => valorMedicion(k, l)).filter(Boolean);
+        const lineas = [].concat(...t.camposLote.map(k => valorMedicion(k, l, inf))).filter(Boolean);
         L.push('');
         L.push(`🔹 ${l.Lote}`);
         lineas.forEach(x => L.push(`* ${x}`));
@@ -1496,17 +2125,48 @@ function generarMensajeInforme(inf) {
     return L.join('\n');
 }
 
-// "Etiqueta: valor" de una medición, o '' si no se cargó.
-function valorMedicion(k, l) {
+// "Etiqueta: valor" de una medición, o '' si no se cargó. Los componentes
+// del rinde devuelven varias líneas.
+function valorMedicion(k, l, inf) {
     const def = CAMPOS_LOTE[k];
     if (!def) return '';
-    if (def.tipo === 'poblacion') {
-        if (l.plantas_m === undefined || l.plantas_m === '') return '';
-        const n = (l.conteos || []).length;
-        const detalle = [n ? `${n} conteo${n === 1 ? '' : 's'} en ${Number(l.metros_conteo) || 1} m` : '',
-                         l.dist_cm !== undefined && l.dist_cm !== '' ? `a ${numAR(l.dist_cm)} cm` : ''].filter(Boolean).join(', ');
-        const ha = l.plantas_ha !== undefined && l.plantas_ha !== '' ? ` · ${numAR(l.plantas_ha)} pl/ha` : '';
-        return `${def.label}: ${numAR(l.plantas_m)} pl/m${ha}${detalle ? ` (${detalle})` : ''}`;
+    if (def.tipo === 'surco') {
+        const cfg = CONTEOS_SURCO[def.surco];
+        const m = l[cfg.porM], ha = l[cfg.porHa];
+        if (m === undefined || m === '') return '';
+        const n = (l[cfg.conteos] || []).length;
+        const detalle = [n ? `${n} conteo${n === 1 ? '' : 's'} en ${Number(l[cfg.metros]) || 1} m` : '',
+                         n && l.dist_cm !== undefined && l.dist_cm !== '' ? `a ${numAR(l.dist_cm)} cm` : ''].filter(Boolean).join(', ');
+        const sup = ha !== undefined && ha !== '' ? ` · ${numAR(Math.round(ha / 1000) / 10)} ${cfg.corto}/m² · ${numAR(ha)} ${cfg.corto}/ha` : '';
+        return `${def.label}: ${numAR(m)} ${cfg.corto}/m${sup}${detalle ? ` (${detalle})` : ''}`;
+    }
+    if (def.tipo === 'estadio') return l.estadio ? `${def.label}: ${textoEstadio(l.estadio, inf && inf.Cultivo)}` : '';
+    if (def.tipo === 'componentes') {
+        const L = [];
+        const nv = (l.vainas_conteos || []).length, ng = (l.granos_conteos || []).length;
+        if (l.vainas_planta !== undefined && l.vainas_planta !== '') L.push(`Vainas por planta: ${numAR(l.vainas_planta)}${nv > 1 ? ` (promedio de ${nv} plantas)` : ''}`);
+        if (l.granos_vaina !== undefined && l.granos_vaina !== '') L.push(`Granos por vaina: ${numAR(l.granos_vaina)}${ng > 1 ? ` (promedio de ${ng} vainas)` : ''}`);
+        if (l.p100 !== undefined && l.p100 !== '') L.push(`Peso de 100 granos: ${numAR(l.p100)} g`);
+        const manual = l.rinde_est !== undefined && l.rinde_est !== '';
+        const calc = l.rinde_calc !== undefined && l.rinde_calc !== '';
+        if (manual && calc && Number(l.rinde_est) !== Number(l.rinde_calc)) L.push(`Rinde estimado: ${numAR(l.rinde_est)} kg/ha (por componentes daba ${numAR(l.rinde_calc)})`);
+        else if (manual) L.push(`Rinde estimado: ${numAR(l.rinde_est)} kg/ha`);
+        else if (calc) {
+            const pob = poblacionParaRinde(l);
+            L.push(`Rinde estimado: ${numAR(l.rinde_calc)} kg/ha (por componentes${pob && pob.fecha ? `, con la población del ${fechaCortaAR(pob.fecha)}` : ''})`);
+        }
+        return L;
+    }
+    if (def.tipo === 'madurez') {
+        const m = calcularMadurez(l);
+        return m.total ? `Madurez: ${m.pct}% (${numAR(m.total)} vainas: ${numAR(m.v)} verdes · ${numAR(m.mv)} maduras verdes · ${numAR(m.ms)} maduras secas)` : '';
+    }
+    if (def.tipo === 'agua_util') {
+        if (l.au_prom === undefined || l.au_prom === '') return '';
+        const u = l.au_unidad || 'mm';
+        const vals = (l.au_puntos || []).filter(p => p.v !== '' && p.v !== undefined).map(p => numAR(p.v));
+        return `${def.label}: ${conUnidad(numAR(l.au_prom), u)}` +
+            (vals.length > 1 ? ` promedio (${vals.length} puntos: ${vals.join(' · ')})` : '');
     }
     const v = l[k];
     if (v === undefined || v === null || String(v).trim() === '') return '';
@@ -1756,6 +2416,7 @@ function eliminarInformeActual() {
 // Vuelve a la carpeta del campo del informe (que sigue abierta). Saca el
 // informe del historial: si no, la flecha de atrás volvía a abrirlo.
 function volverAListaInformes() {
+    detenerDictado();
     mediaActual.forEach(m => { if (m.url) URL.revokeObjectURL(m.url); });
     mediaActual = [];
     if (typeof vistaHistorialNavegacion !== 'undefined' &&

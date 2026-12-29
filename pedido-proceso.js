@@ -251,7 +251,9 @@ function pintarPanelProcesoPedido(clave) {
             </div>
             <div class="ped-datos">
                 ${dato('Planta', pedido.Planta)}
+                ${dato('Cliente', pedido.Cliente)}
                 ${dato('Kg MP a procesar', kg)}
+                ${dato('Silos', pedido.Silos)}
                 ${dato('Merma solicitada', merma)}
                 ${dato('Calidad', pedido.Calidad)}
                 ${dato('Contrato de producción', pedido.Contrato_Produccion)}
@@ -426,6 +428,11 @@ function abrirFormularioPedido(pedido) {
     ponerCampoPedido('ped-kg', pedido && pedido.Kg_MP ? valorPlanoParaEditar(pedido.Kg_MP) : '');
     ponerCampoPedido('ped-merma', pedido && pedido.Merma_Solicitada ? valorPlanoParaEditar(pedido.Merma_Solicitada) : '');
     ponerCampoPedido('ped-observaciones', pedido ? pedido.Observaciones : '');
+    ponerCampoPedido('ped-silos', pedido ? pedido.Silos : '');
+    // Cliente: lista compartida (listas.js), se agregan desde el mismo desplegable.
+    if (typeof poblarSelectLista === 'function') {
+        poblarSelectLista(document.getElementById('ped-cliente'), 'cliente', undefined, pedido ? pedido.Cliente : '');
+    }
     if (typeof poblarSelect === 'function') {
         poblarSelect(document.getElementById('ped-planta'), 'plantaCalidad', pedido ? pedido.Planta : '');
     }
@@ -496,6 +503,8 @@ async function guardarPedidoDesdeFormulario(evento) {
         Calibres_Detalle: JSON.stringify(pedidoCalibres),
         Calidad: calidadMarcadaEnOrden().join(', '),
         Observaciones: valorCampoPedido('ped-observaciones'),
+        Cliente: valorCampoPedido('ped-cliente') === (typeof OPCION_AGREGAR !== 'undefined' ? OPCION_AGREGAR : '__agregar__') ? '' : valorCampoPedido('ped-cliente'),
+        Silos: valorCampoPedido('ped-silos'),
         usuario_registro: (typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''
     };
 
@@ -633,7 +642,8 @@ function generarPDFPedido(pedidoOId, modo) {
         doc.setFontSize(19);
         doc.text('Pedido de Proceso', X, 17);
         doc.setFontSize(12);
-        doc.text('N° ' + (pedido.N_Proceso || '-'), X, 26);
+        // Pedido de Joni (29/12/2026): arriba va el Contrato de Flujo de Masa; el N° de proceso baja a los datos.
+        doc.text(pedido.Contrato_FM || '-', X, 26);
         try {
             if (typeof LOGO_BRAUN_BLANCO !== 'undefined') doc.addImage(LOGO_BRAUN_BLANCO, 'PNG', 150, 4.5, 44, 23.6);
         } catch (logoErr) { console.error('No se pudo insertar el logo:', logoErr); }
@@ -662,28 +672,24 @@ function generarPDFPedido(pedidoOId, modo) {
             y += 7 * Math.max(1, lineas.length);
         };
 
+        // Datos del pedido en el orden que pidió Joni (29/12/2026). Los
+        // contratos de producción y comercial no van: a la planta no le sirven.
         titulo('Datos del pedido');
         fila('Fecha', pedido.Fecha);
         fila('Planta', pedido.Planta);
-        fila('Grano', grano);
-        y += 3;
-
-        titulo('Contratos');
-        fila('Contrato de Flujo de Masa', pedido.Contrato_FM);
-        fila('Contrato de Producción', pedido.Contrato_Produccion);
-        fila('Contrato Comercial', pedido.Contrato_Comercial);
-        y += 3;
-
-        titulo('Qué se pide');
+        fila('Especie', grano);
+        fila('N° de Proceso', pedido.N_Proceso);
+        fila('Cliente', pedido.Cliente);
         fila('Kg de MP a procesar', pedido.Kg_MP ? formatNumeroAR(pedido.Kg_MP, 0) + ' kg' : '-');
-        fila('Merma solicitada', pedido.Merma_Solicitada ? formatNumeroAR(pedido.Merma_Solicitada, 2) + ' %' : '-');
-        fila('Calidad', pedido.Calidad);
+        fila('Silos', pedido.Silos);
         y += 3;
 
-        // Calibres: tabla Calibre | TD máx. | Observaciones particulares
+        // Calibres y merma: tabla Calibre | TD máx. | Observaciones particulares,
+        // y debajo la merma solicitada (y la calidad, en los pedidos que la tienen).
         const calibres = calibresDetalleDe(pedido);
+        const merma = pedido.Merma_Solicitada ? formatNumeroAR(pedido.Merma_Solicitada, 2) + ' %' : '';
+        if (calibres.length || merma) titulo('Calibres y merma solicitados');
         if (calibres.length) {
-            titulo('Calibres solicitados');
             const COL_TD = X + 30, COL_OBS = X + 62;
             doc.setTextColor(...GRIS);
             doc.setFont('helvetica', 'bold');
@@ -714,6 +720,9 @@ function generarPDFPedido(pedidoOId, modo) {
             });
             y += 2;
         }
+        if (merma) fila('Merma solicitada', merma);
+        if (pedido.Calidad) fila('Calidad', pedido.Calidad);
+        if (merma || pedido.Calidad) y += 3;
 
         titulo('Observaciones');
         doc.setTextColor(...GRIS);

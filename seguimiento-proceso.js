@@ -45,6 +45,19 @@ const TIPOS_DESCARTE = [
 // poco procesado la regla de tres no es confiable.
 const AVANCE_MINIMO_PROYECCION = 20;
 
+// La planta casi siempre pasa el ACUMULADO del proceso, no lo del día (pedido
+// de Joni, 29/12/2026): cargarlo como parcial duplicaba kilos. En modo
+// "acumulado" se escribe lo que pasó la planta y la app guarda la diferencia
+// con lo ya cargado. La carga se sigue guardando como parcial (la diferencia),
+// así el resto de los cálculos no cambia. El modo elegido se recuerda.
+const CLAVE_MODO_CARGA = 'braun_seg_modo_carga';
+let cierreAbiertoDe = null;          // Id_Pedido con el cuadro de "Finalizar" abierto
+
+function modoCargaGuardado() {
+    try { return localStorage.getItem(CLAVE_MODO_CARGA) === 'parcial' ? 'parcial' : 'acumulado'; }
+    catch (e) { return 'acumulado'; }
+}
+
 // -----------------------------------------------------------------------------
 // 1. CARGA DE DATOS
 // -----------------------------------------------------------------------------
@@ -140,6 +153,15 @@ function resumenSeguimiento(pedido) {
 }
 
 const kgTexto = v => formatNumeroAR(v, 0) + ' kg';
+
+// Punto de control del cierre (Joni, 29/12/2026): el avance tiene que dar
+// 100 % tal como se ve en pantalla (redondeado a un decimal). Así una
+// diferencia de balanza de pocos kilos no traba, pero una carga que falta o
+// una sumada de más sí.
+function controlCierre(r) {
+    const redondeado = r.avance === null ? null : Math.round(r.avance * 10) / 10;
+    return { ok: redondeado === 100, diferencia: r.kgMP - r.procesados };
+}
 const fechaSeguimiento = f => (typeof fechaCortaCarpetaCalidad === 'function') ? fechaCortaCarpetaCalidad(f) : (f || '-');
 const pctTexto = v => (v === null || v === undefined) ? '—' : formatNumeroAR(v, 1) + ' %';
 
@@ -288,8 +310,8 @@ function pintarSeguimientoProceso(caja, pedido) {
     const formularioAbierto = seguimientoFormularioDe === pedido.Id_Pedido && !r.finalizado;
     const acciones = r.finalizado
         ? `<button type="button" class="ped-boton" onclick="cambiarEstadoProcesoPedido(${argJs(pedido.Id_Pedido)}, '')"><i class="fas fa-rotate-left"></i> Reabrir proceso</button>`
-        : `${formularioAbierto ? '' : `<button type="button" class="ped-boton ped-boton-principal" onclick="abrirFormularioCarga(${argJs(pedido.Id_Pedido)})"><i class="fas fa-plus"></i> Nueva carga parcial</button>`}
-           ${r.cargas.length ? `<button type="button" class="ped-boton" onclick="cambiarEstadoProcesoPedido(${argJs(pedido.Id_Pedido)}, 'Finalizado')"><i class="fas fa-flag-checkered"></i> Finalizar proceso</button>` : ''}`;
+        : `${formularioAbierto || cierreAbiertoDe === pedido.Id_Pedido ? '' : `<button type="button" class="ped-boton ped-boton-principal" onclick="abrirFormularioCarga(${argJs(pedido.Id_Pedido)})"><i class="fas fa-plus"></i> Nueva carga parcial</button>`}
+           ${r.cargas.length && cierreAbiertoDe !== pedido.Id_Pedido ? `<button type="button" class="ped-boton" onclick="abrirCierreProceso(${argJs(pedido.Id_Pedido)})"><i class="fas fa-flag-checkered"></i> Finalizar proceso</button>` : ''}`;
 
     caja.innerHTML = `
         <div class="ped-panel ped-panel-seguimiento">
@@ -299,6 +321,7 @@ function pintarSeguimientoProceso(caja, pedido) {
             </div>
             ${cuerpo}
             ${formularioAbierto ? formularioCargaHtml(pedido) : ''}
+            ${cierreAbiertoDe === pedido.Id_Pedido && !r.finalizado ? cierreProcesoHtml(pedido, r) : ''}
             <div class="ped-acciones">${acciones}</div>
         </div>`;
 }
@@ -306,16 +329,52 @@ function pintarSeguimientoProceso(caja, pedido) {
 // -----------------------------------------------------------------------------
 // 4. FORMULARIO DE CARGA PARCIAL (adentro del panel)
 // -----------------------------------------------------------------------------
+// Lo ya cargado en el proceso, por calibre y por descarte (sin la carga `excluir`).
+function yaCargadoProceso(idPedido, excluir) {
+    const pt = {}, desc = {};
+    TIPOS_DESCARTE.forEach(t => { desc[t.campo] = 0; });
+    cargasDelPedidoProceso(idPedido).filter(c => c.Id_Carga_Parcial !== excluir).forEach(c => {
+        const cal = calibresDeCarga(c);
+        Object.keys(cal).forEach(k => { pt[k] = (pt[k] || 0) + numeroCarga(cal[k]); });
+        TIPOS_DESCARTE.forEach(t => { desc[t.campo] += numeroCarga(c[t.campo]); });
+    });
+    return { pt, desc };
+}
+
+// El modo acumulado aplica a una carga NUEVA de un proceso que ya tiene cargas
+// (al editar se corrige el parcial tal cual quedó guardado).
+function usaModoAcumulado(idPedido) {
+    return !cargaEnEdicion && cargasDelPedidoProceso(idPedido).length > 0 && modoCargaGuardado() === 'acumulado';
+}
+
 function formularioCargaHtml(pedido) {
     const c = cargaEnEdicion;
     const cal = c ? calibresDeCarga(c) : {};
     const pedidos = calibresDelPedidoSeguimiento(pedido);
     const calibres = pedidos.slice();
     Object.keys(cal).forEach(k => { if (!calibres.includes(k)) calibres.push(k); });
+    // Los calibres no pedidos que ya salieron en cargas anteriores también van.
+    const previo = yaCargadoProceso(pedido.Id_Pedido, c ? c.Id_Carga_Parcial : null);
+    Object.keys(previo.pt).forEach(k => { if (previo.pt[k] && !calibres.includes(k)) calibres.push(k); });
+    const conModo = !c && cargasDelPedidoProceso(pedido.Id_Pedido).length > 0;
+    const acumulado = conModo && modoCargaGuardado() === 'acumulado';
     const valor = v => (v === undefined || v === null || v === '' || numeroCarga(v) === 0) ? '' : valorPlanoParaEditar(v);
-    const campoKg = (id, etiqueta, v) => `
+    const campoKg = (id, etiqueta, v, tipo, clave) => `
         <div class="form-group"><label for="${id}">${escapeHtml(etiqueta)}</label>
-            <input type="text" inputmode="decimal" class="campo-numero-ar seg-kg" id="${id}" value="${escapeHtml(valor(v))}" placeholder="0"></div>`;
+            <input type="text" inputmode="decimal" class="campo-numero-ar seg-kg" id="${id}" value="${escapeHtml(valor(v))}" placeholder="0"
+                   data-tipo="${tipo}" data-clave="${escapeHtml(clave)}" oninput="actualizarVistaAcumulado(${argJs(pedido.Id_Pedido)})">
+            <small class="seg-acum" id="${id}-acum"></small></div>`;
+    const selectorModo = conModo ? `
+            <div class="form-group seg-modo">
+                <label>¿Qué te pasó la planta?</label>
+                <div class="cal-vista-toggle">
+                    <button type="button" class="${acumulado ? 'activo' : ''}" onclick="cambiarModoCarga('acumulado', ${argJs(pedido.Id_Pedido)})">El acumulado total</button>
+                    <button type="button" class="${acumulado ? '' : 'activo'}" onclick="cambiarModoCarga('parcial', ${argJs(pedido.Id_Pedido)})">Solo lo de este parte</button>
+                </div>
+                <small class="seg-sub" id="seg-modo-ayuda">${acumulado
+                    ? 'Escribí el total que lleva el proceso: la app resta lo ya cargado y guarda la diferencia. Lo que dejes vacío queda igual que antes.'
+                    : 'Escribí solo los kilos de este parte.'}</small>
+            </div>` : '';
     // Calibres del grano que la carga todavía no tiene: se pueden sumar aunque no estén en el pedido
     const extras = calibresDelGranoSeguimiento().filter(k => !calibres.includes(k));
 
@@ -326,9 +385,10 @@ function formularioCargaHtml(pedido) {
                 <div class="form-group"><label for="seg-fecha">Fecha del parte *</label>
                     <input type="date" id="seg-fecha" value="${escapeHtml(c ? c.Fecha : hoyLocalISO())}" required></div>
             </div>
+            ${selectorModo}
             <span class="seg-form-sub">Producto terminado (kg)</span>
             <div class="seg-form-grilla" id="seg-pt-grilla">
-                ${calibres.map((k, i) => campoKg('seg-pt-' + i, etiquetaPTCarga(k, pedidos), cal[k])).join('')}
+                ${calibres.map((k, i) => campoKg('seg-pt-' + i, etiquetaPTCarga(k, pedidos), cal[k], 'pt', k)).join('')}
             </div>
             ${extras.length ? `
             <div class="form-group seg-agregar-calibre">
@@ -340,7 +400,7 @@ function formularioCargaHtml(pedido) {
             </div>` : ''}
             <span class="seg-form-sub">Descartes (kg)</span>
             <div class="seg-form-grilla">
-                ${TIPOS_DESCARTE.map(t => campoKg('seg-' + t.campo, t.nombre, c ? c[t.campo] : '')).join('')}
+                ${TIPOS_DESCARTE.map(t => campoKg('seg-' + t.campo, t.nombre, c ? c[t.campo] : '', 'desc', t.campo)).join('')}
             </div>
             <div class="form-group"><label for="seg-observaciones">Observaciones</label>
                 <textarea id="seg-observaciones" rows="2" placeholder="Opcional">${escapeHtml(c ? c.Observaciones : '')}</textarea></div>
@@ -350,6 +410,37 @@ function formularioCargaHtml(pedido) {
             </div>
             <input type="hidden" id="seg-calibres" value="${escapeHtml(JSON.stringify(calibres))}">
         </form>`;
+}
+
+function cambiarModoCarga(modo, idPedido) {
+    try { localStorage.setItem(CLAVE_MODO_CARGA, modo); } catch (e) { /* sin localStorage: vale solo ahora */ }
+    const caja = document.querySelector('.seg-modo');
+    if (caja) {
+        caja.querySelectorAll('button').forEach((b, i) => b.classList.toggle('activo', (i === 0) === (modo === 'acumulado')));
+        document.getElementById('seg-modo-ayuda').textContent = modo === 'acumulado'
+            ? 'Escribí el total que lleva el proceso: la app resta lo ya cargado y guarda la diferencia. Lo que dejes vacío queda igual que antes.'
+            : 'Escribí solo los kilos de este parte.';
+    }
+    actualizarVistaAcumulado(idPedido);
+}
+
+// Debajo de cada campo: cuánto había y cuánto suma este parte. Sin repintar,
+// para no perder lo que se está escribiendo.
+function actualizarVistaAcumulado(idPedido) {
+    const acumulado = usaModoAcumulado(idPedido);
+    const previo = yaCargadoProceso(idPedido, null);
+    document.querySelectorAll('.seg-form .seg-kg[data-clave]').forEach(input => {
+        const nota = document.getElementById(input.id + '-acum');
+        if (!nota) return;
+        nota.classList.remove('seg-acum-mal');
+        if (!acumulado) { nota.textContent = ''; return; }
+        const antes = (input.dataset.tipo === 'pt' ? previo.pt : previo.desc)[input.dataset.clave] || 0;
+        const escrito = input.value.trim();
+        if (!escrito) { nota.textContent = `Ya cargado: ${formatNumeroAR(antes, 0)}`; return; }
+        const delta = parseNumeroAR(escrito) - antes;
+        nota.textContent = `Ya cargado ${formatNumeroAR(antes, 0)} → este parte ${formatNumeroAR(delta, 0)}`;
+        if (delta < 0) nota.classList.add('seg-acum-mal');
+    });
 }
 
 function calibresDelGranoSeguimiento() {
@@ -375,7 +466,10 @@ function agregarCalibreCarga(select, idPedido) {
         const pedidos = pedido ? calibresDelPedidoSeguimiento(pedido) : [];
         document.getElementById('seg-pt-grilla').insertAdjacentHTML('beforeend', `
             <div class="form-group"><label for="seg-pt-${i}">${escapeHtml(etiquetaPTCarga(calibre, pedidos))}</label>
-                <input type="text" inputmode="decimal" class="campo-numero-ar seg-kg" id="seg-pt-${i}" value="" placeholder="0"></div>`);
+                <input type="text" inputmode="decimal" class="campo-numero-ar seg-kg" id="seg-pt-${i}" value="" placeholder="0"
+                       data-tipo="pt" data-clave="${escapeHtml(calibre)}" oninput="actualizarVistaAcumulado(${argJs(idPedido)})">
+                <small class="seg-acum" id="seg-pt-${i}-acum"></small></div>`);
+        actualizarVistaAcumulado(idPedido);
         document.getElementById('seg-pt-' + i).focus();
     }
     select.querySelector(`option[value="${CSS.escape(calibre)}"]`)?.remove();
@@ -391,8 +485,10 @@ function abrirFormularioCarga(idPedido) {
     seguimientoFormularioDe = idPedido;
     cargaEnEdicion = null;
     idCargaNueva = 'CPA-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+    cierreAbiertoDe = null;
     repintarSeguimiento();
     setTimeout(() => {
+        actualizarVistaAcumulado(idPedido);
         const f = document.getElementById('seg-fecha');
         if (f) f.closest('form').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 50);
@@ -423,11 +519,31 @@ async function guardarCargaDesdeFormulario(evento, idPedido) {
     const ptCalibres = {};
     const pedido = (typeof pedidosProceso !== 'undefined') ? pedidosProceso.find(p => p.Id_Pedido === idPedido) : null;
     const pedidos = pedido ? calibresDelPedidoSeguimiento(pedido) : [];
+    // Modo acumulado: lo escrito es el total del proceso; se guarda la
+    // diferencia con lo ya cargado. Vacío = sin cambios. Menos que lo ya
+    // cargado no puede ser: es un error de tipeo o una carga de más.
+    const acumulado = usaModoAcumulado(idPedido);
+    const previo = yaCargadoProceso(idPedido, null);
+    const menores = [];
+    const kgDe = (input, antes, nombre) => {
+        if (!acumulado) return parseNumeroAR(input.value);
+        if (!input.value.trim()) return 0;
+        const delta = parseNumeroAR(input.value) - antes;
+        if (delta < 0) menores.push(`${nombre}: escribiste ${formatNumeroAR(parseNumeroAR(input.value), 0)} y ya hay ${formatNumeroAR(antes, 0)} cargados`);
+        return delta;
+    };
     calibres.forEach((k, i) => {
-        const kg = parseNumeroAR(document.getElementById('seg-pt-' + i).value);
+        const kg = kgDe(document.getElementById('seg-pt-' + i), previo.pt[k] || 0, 'PT ' + k);
         // Un calibre no pedido que se agregó y quedó vacío no se guarda
         if (kg || pedidos.includes(k)) ptCalibres[k] = kg;
     });
+    const descartes = {};
+    TIPOS_DESCARTE.forEach(t => { descartes[t.campo] = kgDe(document.getElementById('seg-' + t.campo), previo.desc[t.campo] || 0, t.nombre); });
+    if (menores.length) {
+        alert('El acumulado no puede ser menor que lo ya cargado:\n\n' + menores.join('\n') +
+            '\n\nSi lo que te pasó la planta es solo lo de este parte, elegí "Solo lo de este parte".');
+        return;
+    }
 
     const carga = {
         Id_Carga_Parcial: cargaEnEdicion ? cargaEnEdicion.Id_Carga_Parcial : idCargaNueva,
@@ -437,12 +553,16 @@ async function guardarCargaDesdeFormulario(evento, idPedido) {
         Observaciones: document.getElementById('seg-observaciones').value.trim(),
         usuario_registro: (typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''
     };
-    TIPOS_DESCARTE.forEach(t => { carga[t.campo] = String(parseNumeroAR(document.getElementById('seg-' + t.campo).value)); });
+    TIPOS_DESCARTE.forEach(t => { carga[t.campo] = String(descartes[t.campo]); });
     carga.PT_Total = String(Object.values(ptCalibres).reduce((s, v) => s + v, 0));
 
     const total = numeroCarga(carga.PT_Total) + TIPOS_DESCARTE.reduce((s, t) => s + numeroCarga(carga[t.campo]), 0);
     if (!carga.Fecha) { alert('Falta la fecha del parte.'); return; }
-    if (total <= 0) { alert('La carga no tiene kilos: completá el PT o algún descarte.'); return; }
+    if (total <= 0) {
+        alert(acumulado ? 'El acumulado es igual a lo ya cargado: no hay kilos nuevos para guardar.'
+            : 'La carga no tiene kilos: completá el PT o algún descarte.');
+        return;
+    }
     if (!navigator.onLine) {
         alert('Sin conexión no se puede guardar la carga. Probá de nuevo cuando vuelva la señal; lo cargado queda en pantalla.');
         return;
@@ -492,26 +612,83 @@ async function eliminarCargaParcial(idCarga) {
     }
 }
 
+// --- 6. CIERRE: fecha elegible y control del 100 % ---
+function abrirCierreProceso(idPedido) {
+    cierreAbiertoDe = idPedido;
+    seguimientoFormularioDe = null;
+    cargaEnEdicion = null;
+    repintarSeguimiento();
+    setTimeout(() => {
+        const caja = document.querySelector('.seg-cierre');
+        if (caja) caja.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+}
+
+function cerrarCierreProceso() {
+    cierreAbiertoDe = null;
+    repintarSeguimiento();
+}
+
+function cierreProcesoHtml(pedido, r) {
+    const ctl = controlCierre(r);
+    const resumen = `
+        <div class="seg-cierre-resumen">
+            <span>Procesado: <b>${kgTexto(r.procesados)}</b> de ${kgTexto(r.kgMP)} (${pctTexto(r.avance)})</span>
+            <span>Merma final: <b>${pctTexto(r.proyectada)}</b> · pedida ${pctTexto(r.mermaPedida)}</span>
+        </div>`;
+    if (!ctl.ok) {
+        const falta = ctl.diferencia > 0;
+        return `
+        <div class="seg-form seg-cierre">
+            <h5><i class="fas fa-flag-checkered"></i> Finalizar proceso</h5>
+            ${resumen}
+            <p class="seg-estado seg-estado-mal"><i class="fas fa-triangle-exclamation"></i>
+                No se puede cerrar: el avance tiene que dar 100 %.
+                ${falta ? `Faltan <b>${kgTexto(ctl.diferencia)}</b> por cargar.` : `Hay <b>${kgTexto(-ctl.diferencia)}</b> cargados de más.`}</p>
+            <p class="seg-sub">${falta
+                ? 'Revisá si falta algún parte de la planta.'
+                : 'Revisá si una carga quedó sumada de más (por ejemplo, un acumulado cargado como parcial) o si cambiaron los kg del pedido.'}</p>
+            <div class="ped-acciones"><button type="button" class="ped-boton" onclick="cerrarCierreProceso()">Volver</button></div>
+        </div>`;
+    }
+    return `
+        <div class="seg-form seg-cierre">
+            <h5><i class="fas fa-flag-checkered"></i> Finalizar proceso</h5>
+            ${resumen}
+            <div class="form-group-row">
+                <div class="form-group"><label for="seg-fecha-cierre">Fecha de cierre *</label>
+                    <input type="date" id="seg-fecha-cierre" value="${escapeHtml(hoyLocalISO())}" max="${escapeHtml(hoyLocalISO())}" required></div>
+            </div>
+            <p class="seg-sub">Ponela del día en que terminó el proceso en la planta. No se van a poder agregar cargas hasta reabrirlo.</p>
+            <div class="ped-acciones">
+                <button type="button" class="ped-boton ped-boton-principal" onclick="cambiarEstadoProcesoPedido(${argJs(pedido.Id_Pedido)}, 'Finalizado')"><i class="fas fa-check"></i> Finalizar</button>
+                <button type="button" class="ped-boton" onclick="cerrarCierreProceso()">Cancelar</button>
+            </div>
+        </div>`;
+}
+
 // estado: 'Finalizado' cierra el proceso; '' lo reabre.
 async function cambiarEstadoProcesoPedido(idPedido, estado) {
     const pedido = (typeof pedidosProceso !== 'undefined') ? pedidosProceso.find(p => p.Id_Pedido === idPedido) : null;
     if (!pedido) return;
+    let fechaCierre = '';
     if (estado === 'Finalizado') {
-        const r = resumenSeguimiento(pedido);
-        if (!confirm('¿Finalizar el proceso ' + (pedido.N_Proceso || '') + '?\n\n' +
-            'Merma final: ' + pctTexto(r.proyectada) + ' (pedida: ' + pctTexto(r.mermaPedida) + ')\n' +
-            'Procesado: ' + kgTexto(r.procesados) + ' de ' + kgTexto(r.kgMP) + '\n\n' +
-            'No se van a poder agregar cargas hasta reabrirlo.')) return;
+        if (!controlCierre(resumenSeguimiento(pedido)).ok) { abrirCierreProceso(idPedido); return; }
+        const campo = document.getElementById('seg-fecha-cierre');
+        fechaCierre = campo ? campo.value : hoyLocalISO();
+        if (!fechaCierre) { alert('Poné la fecha de cierre.'); return; }
+        if (fechaCierre > hoyLocalISO()) { alert('La fecha de cierre no puede ser posterior a hoy.'); return; }
     } else if (!confirm('¿Reabrir el proceso ' + (pedido.N_Proceso || '') + ' para cargar o corregir datos?')) {
         return;
     }
     if (!navigator.onLine) { alert('Sin conexión no se puede cambiar el estado del proceso.'); return; }
     try {
-        const resultado = await enviarAlBackend({ _accion: 'estado_proceso_pedido', Id_Pedido: idPedido, Estado_Proceso: estado });
+        const resultado = await enviarAlBackend({ _accion: 'estado_proceso_pedido', Id_Pedido: idPedido, Estado_Proceso: estado, Fecha_Finalizado: fechaCierre });
         if (!resultado || !resultado.confirmado) { alert('No se pudo confirmar el cambio. Probá de nuevo.'); return; }
         const resp = resultado.respuesta || {};
         pedido.Estado_Proceso = estado;
-        pedido.Fecha_Finalizado = resp.Fecha_Finalizado !== undefined ? resp.Fecha_Finalizado : (estado ? hoyLocalISO() : '');
+        pedido.Fecha_Finalizado = resp.Fecha_Finalizado !== undefined ? resp.Fecha_Finalizado : (estado ? fechaCierre : '');
+        cierreAbiertoDe = null;
         if (typeof guardarHistorialLocal === 'function' && typeof PEDIDOS_COPIA_LOCAL !== 'undefined') {
             guardarHistorialLocal(PEDIDOS_COPIA_LOCAL, pedidosProceso);
         }

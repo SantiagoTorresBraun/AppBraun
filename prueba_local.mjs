@@ -171,6 +171,12 @@ const BACKEND_SIMULADO = String.raw`
         var confB = accion === 'eliminar_contrato_produccion' ? ['contratosProd', 'Id_Contrato']
           : accion === 'eliminar_campo_produccion' ? ['camposProd', 'Id_Campo'] : ['informes', 'Id_Informe'];
         e[confB[0]] = (e[confB[0]] || []).filter(function (x) { return x[confB[1]] !== d[confB[1]]; });
+      } else if (accion === 'agregar_opcion_lista') {
+        // Listas compartidas: como 10_listas.gs, lo repetido no se duplica.
+        e.listas = e.listas || [];
+        var igual = function (x, y) { return String(x || '').toLowerCase() === String(y || '').toLowerCase(); };
+        if (!e.listas.some(function (o) { return igual(o.Lista, d.Lista) && igual(o.Padre, d.Padre) && igual(o.Valor, d.Valor); }))
+          e.listas.push({ Lista: d.Lista, Padre: d.Padre || '', Valor: d.Valor });
       } else if (accion === 'eliminar_pedido_proceso') {
         e.pedidos = (e.pedidos || []).filter(function (p) { return p.Id_Pedido !== d.Id_Pedido; });
       } else if (accion === 'guardar_carga_parcial' || accion === 'actualizar_carga_parcial') {
@@ -178,7 +184,7 @@ const BACKEND_SIMULADO = String.raw`
       } else if (accion === 'eliminar_carga_parcial') {
         e.seguimiento = (e.seguimiento || []).filter(function (c) { return c.Id_Carga_Parcial !== d.Id_Carga_Parcial; });
       } else if (accion === 'estado_proceso_pedido') {
-        var fecha = d.Estado_Proceso ? new Date().toISOString().slice(0, 10) : '';
+        var fecha = d.Estado_Proceso ? (d.Fecha_Finalizado || new Date().toISOString().slice(0, 10)) : '';
         (e.pedidos || []).forEach(function (p) { if (p.Id_Pedido === d.Id_Pedido) { p.Estado_Proceso = d.Estado_Proceso; p.Fecha_Finalizado = fecha; } });
         guardar(e);
         return responder({ status: 'success', Estado_Proceso: d.Estado_Proceso, Fecha_Finalizado: fecha });
@@ -206,6 +212,7 @@ const BACKEND_SIMULADO = String.raw`
     if (u.indexOf('action=read_seguimiento_proceso') !== -1) return responder(e.seguimiento || []);
     if (u.indexOf('action=read_estructura_produccion') !== -1) return responder({ contratos: e.contratosProd || [], campos: e.camposProd || [] });
     if (u.indexOf('action=read_informes') !== -1) return responder(e.informes || []);
+    if (u.indexOf('action=read_listas') !== -1) return responder({ opciones: e.listas || [] });
     if (/action=read(&|$)/.test(u)) return responder(e.cargas);
     return responder([]);
   };

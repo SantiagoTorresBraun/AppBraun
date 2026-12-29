@@ -989,6 +989,10 @@
                         <div class="form-group"><label for="ped-kg">Kg de materia prima a procesar *</label><input type="text" inputmode="decimal" class="campo-numero-ar" id="ped-kg" placeholder="Ej. 180.000" required></div>
                         <div class="form-group"><label for="ped-merma">Merma solicitada (%)</label><input type="text" inputmode="decimal" class="campo-numero-ar" id="ped-merma" placeholder="Ej. 18"></div>
                     </div>
+                    <div class="form-group-row">
+                        <div class="form-group"><label for="ped-cliente">Cliente</label><select id="ped-cliente" onchange="cambioSelectLista(this, 'cliente', undefined, 'cliente')"></select></div>
+                        <div class="form-group"><label for="ped-silos">Silos</label><input type="text" id="ped-silos" maxlength="60" placeholder="Ej. S04 / S06"></div>
+                    </div>
 
                     <h3><i class="fas fa-ruler-horizontal"></i> Calibres solicitados</h3>
                     <div id="ped-calibres" class="ped-calibres-form" aria-live="polite"></div>
@@ -2261,10 +2265,10 @@
                     <input type="text" id="mc-codigo" maxlength="40" placeholder="Ej. CP26-001">
                 </div>
                 <div class="form-group-row">
-                    <div class="form-group"><label for="mc-campania">Campaña</label><input type="text" id="mc-campania" maxlength="20" placeholder="2026/27"></div>
-                    <div class="form-group"><label for="mc-cultivo">Cultivo</label><input type="text" id="mc-cultivo" maxlength="40" list="mc-cultivos" placeholder="Garbanzo"><datalist id="mc-cultivos"></datalist></div>
+                    <div class="form-group"><label for="mc-campania">Campaña</label><select id="mc-campania" onchange="cambioSelectLista(this, 'campania', undefined, 'campaña')"></select></div>
+                    <div class="form-group"><label for="mc-cultivo">Cultivo</label><select id="mc-cultivo" onchange="cambioCultivoContrato(this)"></select></div>
                 </div>
-                <div class="form-group"><label for="mc-variedad">Variedad</label><input type="text" id="mc-variedad" maxlength="40" placeholder="Ej. Norteño"></div>
+                <div class="form-group"><label for="mc-variedad">Variedad</label><select id="mc-variedad" onchange="cambioSelectLista(this, 'variedad', document.getElementById('mc-cultivo').value, 'variedad')"></select></div>
                 <div class="form-group">
                     <label for="mc-socio-nuevo">Socios</label>
                     <div id="mc-socios" class="inf-socios" data-lista="[]"></div>
@@ -2298,15 +2302,15 @@
                     <input type="text" id="mca-establecimiento" maxlength="60" placeholder="Ej. Don Manuel">
                 </div>
                 <div class="form-group">
-                    <label for="mca-socio">Socio</label>
-                    <input type="text" id="mca-socio" maxlength="80" list="mca-socios" placeholder="Elegí o escribí el socio">
-                    <datalist id="mca-socios"></datalist>
-                </div>
-                <div class="form-group">
                     <label>Lotes</label>
-                    <div id="mca-lotes-cab" class="inf-lote-fila inf-lote-fila-cab hidden"><span>Lote</span><span>Sup. (ha)</span><span>Entre líneas (cm)</span><span></span></div>
+                    <div id="mca-lotes-cab" class="inf-lote-fila inf-lote-fila-cab hidden"><span>Lote</span><span>Sup. (ha)</span><span>Ubicación</span><span></span></div>
                     <div id="mca-lotes"></div>
                     <button type="button" class="btn-inf-agregar" onclick="agregarLoteModalCampo()"><i class="fas fa-plus"></i> Lote</button>
+                </div>
+                <!-- Se completan solas al marcar la ubicación de un lote (Georef, datos.gob.ar). -->
+                <div class="form-group-row">
+                    <div class="form-group"><label for="mca-provincia">Provincia</label><input type="text" id="mca-provincia" maxlength="40" placeholder="Se completa al ubicar un lote"></div>
+                    <div class="form-group"><label for="mca-localidad">Localidad</label><input type="text" id="mca-localidad" maxlength="60" placeholder="Se completa al ubicar un lote"></div>
                 </div>
                 <div class="inf-modal-acciones">
                     <button type="button" id="mca-eliminar" class="btn-cancel-punto hidden" onclick="eliminarCampoModal()"><i class="fas fa-trash"></i> Eliminar</button>
@@ -2339,9 +2343,28 @@
                     <div class="form-group"><label for="ni-fecha">Fecha</label><input type="date" id="ni-fecha"></div>
                     <div class="form-group"><label for="ni-responsable">Responsable</label><select id="ni-responsable"></select></div>
                 </div>
-                <div class="form-group"><label for="ni-matricula">Matrícula profesional</label><input type="text" id="ni-matricula" placeholder="Opcional"></div>
                 <div class="inf-modal-acciones">
                     <button type="button" class="btn-primary" onclick="empezarInforme()"><i class="fas fa-clipboard-check"></i> Empezar informe</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: marcar un punto (ubicación de un lote o de una medición). Lo maneja produccion-informes.js -->
+    <div id="modal-punto-mapa" class="gestor-modal">
+        <div class="gestor-backdrop" onclick="cerrarPuntoMapa()"></div>
+        <div class="gestor-content">
+            <div class="gestor-header">
+                <h3><i class="fas fa-location-dot"></i> <span id="pm-titulo">Marcar ubicación</span></h3>
+                <button type="button" class="gestor-close" onclick="cerrarPuntoMapa()" title="Cerrar">&times;</button>
+            </div>
+            <div class="gestor-body inf-form-modal">
+                <p class="inf-ayuda">Tocá el mapa donde está el punto, o usá tu ubicación si estás parado ahí.</p>
+                <div id="pm-mapa" class="inf-pm-mapa"></div>
+                <p class="inf-ayuda" id="pm-coords">Sin punto marcado</p>
+                <div class="inf-modal-acciones">
+                    <button type="button" class="btn-cancel-punto" onclick="puntoMapaMiUbicacion()"><i class="fas fa-crosshairs"></i> Mi ubicación</button>
+                    <button type="button" class="btn-primary" id="pm-usar" onclick="usarPuntoMapa()" disabled><i class="fas fa-check"></i> Usar este punto</button>
                 </div>
             </div>
         </div>
@@ -2474,6 +2497,7 @@
     <script src="visor-fotos.js"></script>
     <script src="vendor/leaflet/leaflet.js"></script>
     <script src="produccion.js"></script>
+    <script src="listas.js"></script>
     <script src="produccion-informes.js"></script>
     <script src="agente.js"></script>
 
