@@ -29,6 +29,13 @@ const LISTAS_BASE = [
     { Lista: 'campania', Padre: '', Valor: '27-28' },
     { Lista: 'cultivo', Padre: '', Valor: 'Garbanzo' },
     { Lista: 'cultivo', Padre: '', Valor: 'Poroto Mung' },
+    // Para el antecesor de la gira previa y los seguimientos de Pablo con
+    // otros clientes (reunión 30/12/2026).
+    { Lista: 'cultivo', Padre: '', Valor: 'Soja' },
+    { Lista: 'cultivo', Padre: '', Valor: 'Maíz' },
+    { Lista: 'cultivo', Padre: '', Valor: 'Trigo' },
+    { Lista: 'cultivo', Padre: '', Valor: 'Girasol' },
+    { Lista: 'cultivo', Padre: '', Valor: 'Sorgo' },
     { Lista: 'variedad', Padre: 'Garbanzo', Valor: 'Norteño' },
     { Lista: 'variedad', Padre: 'Garbanzo', Valor: 'Kiara' },
     { Lista: 'variedad', Padre: 'Garbanzo', Valor: 'Kabuli' },

@@ -2213,13 +2213,18 @@
             <div class="inf-bloque">
                 <div class="inf-bloque-header">
                     <h3><i class="fas fa-images"></i> Fotos y videos <span id="ia-contador-media" class="inf-contador">0</span></h3>
-                    <label class="btn-inf-agregar" for="ia-input-media"><i class="fas fa-plus"></i> Agregar</label>
+                    <div class="inf-media-botones">
+                        <label class="btn-inf-agregar" for="ia-input-camara"><i class="fas fa-camera"></i> Sacar foto</label>
+                        <label class="btn-cancel-punto" for="ia-input-media"><i class="fas fa-images"></i> Galería</label>
+                    </div>
+                    <!-- capture: en el celular abre la cámara directo; la foto queda en el informe aunque se salga de la app. -->
+                    <input type="file" id="ia-input-camara" accept="image/*" capture="environment" hidden onchange="agregarMediaInforme(this)">
                     <input type="file" id="ia-input-media" accept="image/*,video/*,audio/*" multiple hidden onchange="agregarMediaInforme(this)">
                 </div>
                 <p class="inf-nota-media">
                     <i class="fas fa-circle-info"></i>
-                    Las fotos y videos viajan por WhatsApp desde este celular.
-                    Todavía <b>no se guardan en el servidor</b> (Fase 3).
+                    Se guardan en este celular al instante y, con señal, también en el servidor (para verlas desde otro equipo).
+                    Abajo de cada foto podés escribir un texto que queda sobre la imagen.
                 </p>
                 <div id="ia-media" class="inf-media-grid"></div>
             </div>
@@ -2305,12 +2310,13 @@
                     <label>Lotes</label>
                     <div id="mca-lotes-cab" class="inf-lote-fila inf-lote-fila-cab hidden"><span>Lote</span><span>Sup. (ha)</span><span>Ubicación</span><span></span></div>
                     <div id="mca-lotes"></div>
-                    <button type="button" class="btn-inf-agregar" onclick="agregarLoteModalCampo()"><i class="fas fa-plus"></i> Lote</button>
-                </div>
-                <!-- Se completan solas al marcar la ubicación de un lote (Georef, datos.gob.ar). -->
-                <div class="form-group-row">
-                    <div class="form-group"><label for="mca-provincia">Provincia</label><input type="text" id="mca-provincia" maxlength="40" placeholder="Se completa al ubicar un lote"></div>
-                    <div class="form-group"><label for="mca-localidad">Localidad</label><input type="text" id="mca-localidad" maxlength="60" placeholder="Se completa al ubicar un lote"></div>
+                    <div class="inf-lotes-botones">
+                        <button type="button" class="btn-inf-agregar" onclick="agregarLoteModalCampo()"><i class="fas fa-plus"></i> Lote</button>
+                        <button type="button" class="btn-cancel-punto" onclick="document.getElementById('mca-kmz').click()"><i class="fas fa-file-import"></i> Importar KMZ/KML</button>
+                    </div>
+                    <p class="inf-ayuda">Provincia y localidad salen solas de la ubicación de cada lote. Un KMZ con varios lotes los crea a todos.</p>
+                    <input type="file" id="mca-kmz" accept=".kmz,.kml" hidden onchange="importarKmzCampo(this)">
+                    <input type="file" id="mca-kmz-lote" accept=".kmz,.kml" hidden onchange="importarKmzLote(this)">
                 </div>
                 <div class="inf-modal-acciones">
                     <button type="button" id="mca-eliminar" class="btn-cancel-punto hidden" onclick="eliminarCampoModal()"><i class="fas fa-trash"></i> Eliminar</button>
@@ -2362,6 +2368,11 @@
                 <p class="inf-ayuda">Tocá el mapa donde está el punto, o usá tu ubicación si estás parado ahí.</p>
                 <div id="pm-mapa" class="inf-pm-mapa"></div>
                 <p class="inf-ayuda" id="pm-coords">Sin punto marcado</p>
+                <div class="enum-row inf-pm-coord">
+                    <input type="text" id="pm-coord-texto" inputmode="decimal" placeholder="O escribí: -26.5070, -61.1740"
+                           onkeydown="if (event.key === 'Enter') { event.preventDefault(); irACoordenadas(); }">
+                    <button type="button" class="btn-cancel-punto" onclick="irACoordenadas()">Ir</button>
+                </div>
                 <div class="inf-modal-acciones">
                     <button type="button" class="btn-cancel-punto" onclick="puntoMapaMiUbicacion()"><i class="fas fa-crosshairs"></i> Mi ubicación</button>
                     <button type="button" class="btn-primary" id="pm-usar" onclick="usarPuntoMapa()" disabled><i class="fas fa-check"></i> Usar este punto</button>
@@ -2498,6 +2509,7 @@
     <script src="vendor/leaflet/leaflet.js"></script>
     <script src="produccion.js"></script>
     <script src="listas.js"></script>
+    <script src="kmz.js"></script>
     <script src="produccion-informes.js"></script>
     <script src="agente.js"></script>
 

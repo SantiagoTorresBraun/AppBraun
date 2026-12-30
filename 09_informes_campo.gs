@@ -20,8 +20,9 @@
 //  en cada visita). La app vuelve a leer el informe desde la columna
 //  Lotes_JSON, que guarda las mediciones tal cual (con los conteos de plantas).
 //
-//  LA MEDIA (fotos y videos) NO llega acá: se queda en el celular y viaja por
-//  WhatsApp. Ver DOCUMENTACION_PRODUCCION_V2.md §5 y §6.
+//  LA MEDIA (fotos, audios y videos chicos) se sube a Drive desde el
+//  30/12/2026, de a un archivo, cuando hay señal: ver "MEDIA" al final. Antes
+//  se quedaba solo en el celular (DOCUMENTACION_PRODUCCION_V2.md §5 y §6).
 //  Diseño de las carpetas y las etapas: DISEÑO_INFORMES_CAMPO.md
 // ============================================================================
 
@@ -43,7 +44,7 @@ var COLS_INFORMES = ["Id_Informe", "Fecha", "Tipo", "Id_Contrato", "Codigo",
   "Descripcion", "Campania", "Cultivo", "Variedad", "Responsable", "Matricula",
   "Textos_Plano", "Mensaje", "Estado", "usuario_registro",
   "Id_Campo", "Establecimiento", "Socio", "Alcance", "Lotes_JSON", "Fecha_Registro",
-  "Provincia", "Localidad"];
+  "Provincia", "Localidad", "Ubicacion"];
 
 // Las columnas de medición son TODAS las posibles: cada etapa llena las suyas
 // y deja el resto vacías. Una sola tabla se puede consultar y graficar.
@@ -55,7 +56,8 @@ var COLS_INFORMES_LOTES = ["Id_Lote_Informe", "Id_Informe", "Orden", "Lote",
   "conteos", "metros_conteo", "dist_cm", "plantas_ha", "vainas_planta", "rinde_est",
   "au_unidad", "au_prom", "au_puntos",
   "dens_conteos", "dens_metros", "sem_ha", "vainas_conteos", "granos_conteos", "granos_vaina",
-  "p100", "rinde_calc", "madurez", "madurez_pct"];
+  "p100", "rinde_calc", "madurez", "madurez_pct",
+  "antecesor", "antecesor_estado", "perdida_pct"];
 
 function errorInforme(mensaje) {
   return respuestaJsonCalidad({ status: "error", message: mensaje });
@@ -184,18 +186,30 @@ function guardarCampoProduccion(data) {
     }).map(function (l) {
       return { Lote: textoInforme(l.Lote), Sup_ha: l.Sup_ha === undefined ? "" : l.Sup_ha,
                Dist_cm: l.Dist_cm === undefined ? "" : l.Dist_cm,
-               Lat: l.Lat === undefined ? "" : l.Lat, Lon: l.Lon === undefined ? "" : l.Lon };
+               Lat: l.Lat === undefined ? "" : l.Lat, Lon: l.Lon === undefined ? "" : l.Lon,
+               // 30/12/2026 (Pablo): ubicación por lote y contorno del KMZ.
+               Provincia: textoInforme(l.Provincia), Localidad: textoInforme(l.Localidad),
+               Sup_kmz: l.Sup_kmz === undefined ? "" : l.Sup_kmz,
+               Poligono: Array.isArray(l.Poligono) ? l.Poligono : [] };
     });
     upsertPorId(hoja, data.Id_Campo, {
       Id_Campo: data.Id_Campo, Id_Contrato: data.Id_Contrato,
       Codigo_Contrato: textoInforme(data.Codigo_Contrato),
       Establecimiento: establecimiento, Socio: textoInforme(data.Socio),
       Provincia: textoInforme(data.Provincia), Localidad: textoInforme(data.Localidad),
-      Lotes: JSON.stringify(lotes),
+      Lotes: celdaLotes(lotes),
       usuario_registro: textoInforme(data.usuario_registro)
     });
     return respuestaOk();
   });
+}
+
+// Una celda del Sheet admite 50.000 caracteres: si los contornos no entran,
+// se guardan los lotes sin contorno antes que perder el campo entero.
+function celdaLotes(lotes) {
+  var texto = JSON.stringify(lotes);
+  if (texto.length <= 49000) return texto;
+  return JSON.stringify(lotes.map(function (l) { var c = Object.assign({}, l); c.Poligono = []; return c; }));
 }
 
 function eliminarCampoProduccion(data) {
@@ -292,6 +306,10 @@ function eliminarInformeCampo(data) {
     var colL = indicePorNombre(hojaL.getRange(1, 1, 1, hojaL.getLastColumn()).getDisplayValues()[0]);
     borrarFilasPorColumna(hojaL, colL["Id_Informe"], id);
   }
+  // Sus fotos van a la papelera de Drive (se pueden recuperar 30 días).
+  filasComoObjetos(NOMBRE_HOJA_INFORMES_MEDIA).forEach(function (m) {
+    if (m.Id_Informe === id) eliminarMediaInforme({ Id_Media: m.Id_Media });
+  });
   return respuestaOk();
 }
 
@@ -316,4 +334,100 @@ function leerInformesCampo() {
       return r;
     });
   return respuestaJsonCalidad(out.reverse()); // más recientes primero
+}
+
+
+// ----------------------------------------------------------------------------
+// MEDIA (_accion: "subir_media_informe" / "eliminar_media_informe";
+//        lectura ?action=read_media_informes)
+// ----------------------------------------------------------------------------
+// Pedido de Pablo (30/12/2026): ver las fotos del informe desde otro celular.
+// El celular las sube de a una, en base64, cuando hay señal. Cada archivo
+// tiene un Id_Media fijo (lo arma la app) y una Version: el mismo Id + misma
+// Version es un reintento y no se duplica; otra Version (le cambiaron el texto
+// a la foto) reemplaza el archivo y manda el viejo a la papelera.
+//
+// Mismo criterio que las fotos de Calidad y Carga: compartido "cualquiera con
+// el link" y URL de lh3.googleusercontent.com, que se ve en un <img> y se puede
+// bajar con fetch() para compartirla (ver 01_backend_principal.gs).
+var NOMBRE_HOJA_INFORMES_MEDIA = "Informes_Campo_Media";
+var COLS_INFORMES_MEDIA = ["Id_Media", "Id_Informe", "Tipo", "Nombre", "MimeType", "Descripcion",
+  "Lote", "Etiqueta", "File_Id", "Url", "Tamanio", "Version", "usuario_registro", "Fecha_Registro",
+  "Fecha_Modificacion"];
+var ID_CARPETA_MEDIA_INFORMES = "";   // vacío: se crea sola dentro de APP_Braun_2026/Images
+var CARPETA_MEDIA_INFORMES = "Informes de Campo_Media";
+var MAX_MEDIA_INFORME_BYTES = 25 * 1024 * 1024;
+
+function mediaPorId(idMedia) {
+  var filas = filasComoObjetos(NOMBRE_HOJA_INFORMES_MEDIA);
+  for (var i = 0; i < filas.length; i++) if (filas[i].Id_Media === idMedia) return filas[i];
+  return null;
+}
+
+function subirMediaInforme(data) {
+  var idMedia = textoInforme(data.Id_Media);
+  if (!idMedia || !textoInforme(data.Id_Informe)) return errorInforme("Falta identificar el archivo o su informe.");
+  var b64 = String(data.Base64 || "");
+  var coma = b64.indexOf(",");
+  if (coma !== -1) b64 = b64.slice(coma + 1);
+  if (!b64) return errorInforme("El archivo llegó vacío.");
+  var bytes = Utilities.base64Decode(b64);
+  if (bytes.length > MAX_MEDIA_INFORME_BYTES) return errorInforme("El archivo es muy grande para subirlo (máximo 25 MB).");
+
+  return conLockInforme(function () {
+    var hoja = obtenerHojaTexto(NOMBRE_HOJA_INFORMES_MEDIA, COLS_INFORMES_MEDIA);
+    var previo = mediaPorId(idMedia);
+    var version = textoInforme(data.Version);
+    if (previo && previo.Url && previo.Version === version) {
+      return respuestaJsonCalidad({ status: "success", Url: previo.Url, File_Id: previo.File_Id });
+    }
+    var mime = textoInforme(data.MimeType) || "application/octet-stream";
+    var ext = EXTENSIONES_POR_MIME[mime] || (mime.split("/")[1] || "bin").replace(/[^\w]/g, "");
+    var nombre = textoInforme(data.Id_Informe) + "_" + idMedia + "." + ext;
+    var carpeta = obtenerCarpetaApp(ID_CARPETA_MEDIA_INFORMES, CARPETA_MEDIA_INFORMES, ID_SUBCARPETA_IMAGES);
+    var archivo = carpeta.createFile(Utilities.newBlob(bytes, mime, nombre));
+    try { archivo.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); }
+    catch (permErr) { Logger.log("No se pudo compartir " + nombre + ": " + permErr); }
+    var id = archivo.getId();
+    var url = mime.indexOf("image/") === 0
+      ? "https://lh3.googleusercontent.com/d/" + id
+      : "https://drive.google.com/file/d/" + id + "/view";
+    if (previo && previo.File_Id) {
+      try { DriveApp.getFileById(previo.File_Id).setTrashed(true); } catch (e) { Logger.log("No se pudo mandar a la papelera " + previo.File_Id + ": " + e); }
+    }
+    upsertPorId(hoja, idMedia, {
+      Id_Media: idMedia, Id_Informe: textoInforme(data.Id_Informe), Tipo: textoInforme(data.Tipo),
+      Nombre: textoInforme(data.Nombre), MimeType: mime, Descripcion: textoInforme(data.Descripcion),
+      Lote: textoInforme(data.Lote), Etiqueta: textoInforme(data.Etiqueta), File_Id: id, Url: url,
+      Tamanio: String(bytes.length), Version: version, usuario_registro: textoInforme(data.usuario_registro)
+    });
+    return respuestaJsonCalidad({ status: "success", Url: url, File_Id: id });
+  });
+}
+
+// El archivo va a la papelera de Drive (30 días para recuperarlo), no se borra.
+function eliminarMediaInforme(data) {
+  var idMedia = textoInforme(data.Id_Media);
+  if (!idMedia) return respuestaOk();
+  var previo = mediaPorId(idMedia);
+  if (previo && previo.File_Id) {
+    try { DriveApp.getFileById(previo.File_Id).setTrashed(true); } catch (e) { Logger.log("No se pudo mandar a la papelera " + previo.File_Id + ": " + e); }
+  }
+  var hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(NOMBRE_HOJA_INFORMES_MEDIA);
+  if (hoja) {
+    var fila = buscarFilaPorId(hoja, idMedia);
+    if (fila !== -1) hoja.deleteRow(fila);
+  }
+  return respuestaOk();
+}
+
+function leerMediaInformes() {
+  var out = filasComoObjetos(NOMBRE_HOJA_INFORMES_MEDIA)
+    .filter(function (m) { return m.Id_Media && m.Url; })
+    .map(function (m) {
+      return { Id_Media: m.Id_Media, Id_Informe: m.Id_Informe, Tipo: m.Tipo, Nombre: m.Nombre,
+               MimeType: m.MimeType, Descripcion: m.Descripcion, Lote: m.Lote, Etiqueta: m.Etiqueta,
+               Url: m.Url, Tamanio: m.Tamanio, Version: m.Version };
+    });
+  return respuestaJsonCalidad(out);
 }

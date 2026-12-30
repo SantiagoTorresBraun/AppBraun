@@ -14,6 +14,25 @@
 
 const NOVEDADES = [
     {
+        id: 45,
+        version: 'v45',
+        fecha: '2026-12-30',
+        titulo: 'Informes de Campo: lo que pidió Pablo después de probarlo',
+        importante: false,
+        items: [
+            'Si salís de la app (por ejemplo a WhatsApp) y volvés, se abre el informe que estabas cargando.',
+            'Fotos: botón "Sacar foto" para usar la cámara desde la app, y abajo de cada foto podés escribir un texto que queda sobre la imagen (por ejemplo "R3" o "isoca medidora").',
+            'Las fotos se guardan también en el servidor cuando hay señal, así se ven desde otro celular o la compu.',
+            'Lotes: cada lote tiene su propia provincia y localidad. Podés importar el contorno desde un KMZ o KML (Google Earth, Fields Area) y ver su superficie al lado de la que cargaste. Un KMZ con varios lotes los crea a todos.',
+            'En el mapa también podés escribir las coordenadas a mano.',
+            'Gira previa: cultivo antecesor (y si está cosechado, en pie o es cobertura) y plagas.',
+            'Los informes arrancan por lote, y un lote ya elegido no se puede repetir.',
+            'Rinde: si no recontás plantas, usa el conteo de post emergencia del lote y le descontás el % de pérdida de plantas.',
+            'Las frases para tocar (malezas, plagas, etc.) se pueden ampliar con "➕ Agregar" y quedan para todos.',
+            'Soja y maíz tienen su escala fenológica.'
+        ]
+    },
+    {
         id: 44,
         version: 'v44',
         fecha: '2026-12-29',

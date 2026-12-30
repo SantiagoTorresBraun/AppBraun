@@ -64,6 +64,36 @@ const ESTADIOS_GARBANZO = [
     ['R7', 'Hojas viran de color; 50% de vainas amarillas'],
     ['R8', '90% de vainas amarillo-marrón']
 ]);
+// Soja: escala de Fehr y Caviness (1977). Maíz: Ritchie y Hanway (1982).
+// Pablo los usa con otros clientes (reunión del 30/12/2026).
+const ESTADIOS_SOJA = [
+    ['VE', 'Emergencia: cotiledones sobre el suelo'],
+    ['VC', 'Hojas unifoliadas desplegadas'],
+    ['V1', '1er nudo con hoja trifoliada desplegada']
+].concat([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => ['V' + n, n + ' nudos con hoja trifoliada desplegada']), [
+    ['R1', 'Inicio de floración: una flor abierta en cualquier nudo'],
+    ['R2', 'Plena floración en los nudos superiores'],
+    ['R3', 'Inicio de formación de vainas (5 mm)'],
+    ['R4', 'Vainas de 2 cm en los nudos superiores'],
+    ['R5', 'Inicio de llenado de granos'],
+    ['R6', 'Granos verdes que llenan la vaina'],
+    ['R7', 'Una vaina con color de madurez'],
+    ['R8', '95% de vainas con color de madurez']
+]);
+const ESTADIOS_MAIZ = [
+    ['VE', 'Emergencia: coleóptilo sobre el suelo']
+].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map(n => ['V' + n, n + ' hojas con lígula visible']), [
+    ['VT', 'Panojamiento: última rama de la panoja visible'],
+    ['R1', 'Floración femenina: estigmas visibles'],
+    ['R2', 'Grano ampolla'],
+    ['R3', 'Grano lechoso'],
+    ['R4', 'Grano pastoso'],
+    ['R5', 'Grano dentado'],
+    ['R6', 'Madurez fisiológica: capa negra']
+]);
+// Solo en las legumbres se estima el rinde por vainas y granos por vaina.
+const RE_LEGUMBRE = /garbanzo|poroto|mung|soja|lenteja|arveja/i;
+
 
 // Las etapas en las que se va a campo. Siembra, Emergencia, Etapas posteriores
 // y Secado son las del Word de Pablo ("App monitoreo.docx"); Gira previa y
@@ -75,8 +105,10 @@ const TIPOS_INFORME = [
     {
         id: 'gira', label: 'Gira previa', emoji: '🔎', extra: true,
         titulo: 'Gira de recorrida — lotes a sembrar',
-        camposLote: ['agua_util', 'nota'],
-        bloques: ['condicion', 'malezas', 'observaciones', 'acciones']
+        // Reunión con Pablo (30/12/2026): primero el antecesor, y plagas
+        // (bicho bolita, cortadoras) antes de sembrar. Enfermedades no: no hay cultivo.
+        camposLote: ['antecesor', 'agua_util', 'nota'],
+        bloques: ['condicion', 'plagas', 'malezas', 'observaciones', 'acciones']
     },
     {
         id: 'semilla', label: 'Envío de semilla', emoji: '🚛', extra: true,
@@ -137,6 +169,7 @@ const CAMPOS_LOTE = {
                      ayuda: 'Por conteo de vainas, en etapas reproductivas avanzadas' },
     kg:            { label: 'Kg enviados', tipo: 'num', unidad: 'kg' },
     agua_util:     { label: 'Agua útil', tipo: 'agua_util' },
+    antecesor:     { label: 'Cultivo antecesor', tipo: 'antecesor' },
     nota:          { label: 'Nota', tipo: 'texto', placeholder: 'Opcional' }
 };
 
@@ -160,7 +193,7 @@ const BLOQUES_TEXTO = {
     },
     plagas: {
         label: 'Plagas', emoji: '🐛', listado: true,
-        chips: ['Sin plagas de importancia económica', 'Orugas cortadoras', 'Isoca bolillera', 'Isoca medidora',
+        chips: ['Sin plagas de importancia económica', 'Bicho bolita', 'Orugas cortadoras', 'Isoca bolillera', 'Isoca medidora',
                 'Chinches', 'Trips', 'Pulgones', 'Defoliación leve']
     },
     enfermedades: {
@@ -510,8 +543,6 @@ function abrirModalCampo(id) {
     document.getElementById('mca-titulo').textContent = c ? 'Editar campo' : 'Nuevo campo';
     document.getElementById('mca-contrato').textContent = contrato.Codigo;
     document.getElementById('mca-establecimiento').value = c ? c.Establecimiento || '' : '';
-    document.getElementById('mca-provincia').value = c ? c.Provincia || '' : '';
-    document.getElementById('mca-localidad').value = c ? c.Localidad || '' : '';
     pintarLotesModalCampo();
     const tieneInformes = !!c;
     const btnEliminar = document.getElementById('mca-eliminar');
@@ -547,9 +578,46 @@ function pintarLotesModalCampo() {
                     title="${tienePunto(l.Lat, l.Lon) ? escInf(textoPunto(l.Lat, l.Lon)) : 'Marcar dónde está el lote'}">
                 <i class="fas fa-location-dot"></i></button>
             <button type="button" class="btn-inf-borrar" onclick="quitarLoteModalCampo(${i})" title="Quitar lote"><i class="fas fa-trash"></i></button>
-        </div>`).join('')
+        </div>
+        <div class="inf-lote-sub">${subLineaLote(l, i)}</div>`).join('')
         : '<p class="inf-ayuda">Sin lotes. Si el informe va a ser siempre de todo el campo, no hace falta cargarlos.</p>';
     document.getElementById('mca-lotes-cab').classList.toggle('hidden', !lotes.length);
+}
+
+// Debajo de cada lote: dónde está y la superficie del KMZ (comparada con la escrita).
+function subLineaLote(l, i) {
+    const lugar = textoUbicacionLote(l);
+    const ubic = lugar ? `📍 ${escInf(lugar)}`
+        : (tienePunto(l.Lat, l.Lon) ? '📍 Ubicado (la localidad se completa con señal)' : 'Sin ubicar');
+    let kmz = '';
+    if (l.Sup_kmz) {
+        const dif = (l.Sup_ha !== undefined && l.Sup_ha !== '') ? Number(l.Sup_ha) - Number(l.Sup_kmz) : null;
+        kmz = ` · KMZ ${numAR(l.Sup_kmz)} ha` + (dif !== null && Math.abs(dif) >= 0.01
+            ? ` <span class="${Math.abs(dif) / Number(l.Sup_kmz) > 0.05 ? 'inf-dif-alta' : ''}">(dif. ${dif > 0 ? '+' : '−'}${numAR(Math.abs(Math.round(dif * 100) / 100))} ha)</span>` : '');
+    }
+    return `<span>${ubic}${kmz}</span>
+        <button type="button" class="inf-link" onclick="elegirKmzLote(${i})"><i class="fas fa-draw-polygon"></i> ${l.Poligono ? 'Cambiar KMZ' : 'KMZ/KML'}</button>`;
+}
+
+function textoUbicacionLote(l) {
+    return [l.Localidad, l.Provincia].filter(Boolean).join(', ');
+}
+
+// "Suardi, Santa Fe · Pampa del Infierno, Chaco" (sin repetir) y los campos
+// sueltos para el Sheet.
+function resumenUbicacion(lotes) {
+    const lugares = [], provincias = [], localidades = [];
+    (lotes || []).forEach(l => {
+        const t = textoUbicacionLote(l);
+        if (t && !lugares.includes(t)) lugares.push(t);
+        if (l.Provincia && !provincias.includes(l.Provincia)) provincias.push(l.Provincia);
+        if (l.Localidad && !localidades.includes(l.Localidad)) localidades.push(l.Localidad);
+    });
+    return { texto: lugares.join(' · '), Provincia: provincias.join(' / '), Localidad: localidades.join(' / ') };
+}
+
+function ubicacionDelCampo(c) {
+    return resumenUbicacion(c.Lotes).texto || [c.Localidad, c.Provincia].filter(Boolean).join(', ');
 }
 
 function agregarLoteModalCampo() {
@@ -591,7 +659,18 @@ function guardarCampoModal() {
         if (!n || nombres.has(n)) return false;
         nombres.add(n);
         return true;
-    }).map(l => ({ Lote: String(l.Lote).trim(), Sup_ha: l.Sup_ha, Dist_cm: l.Dist_cm, Lat: l.Lat, Lon: l.Lon }));
+    }).map(l => ({ Lote: String(l.Lote).trim(), Sup_ha: l.Sup_ha, Dist_cm: l.Dist_cm, Lat: l.Lat, Lon: l.Lon,
+                   Provincia: l.Provincia, Localidad: l.Localidad, Sup_kmz: l.Sup_kmz, Poligono: l.Poligono }));
+    // Todos los lotes van en una celda del Sheet (máximo 50.000 caracteres):
+    // si no entran, los contornos se simplifican más.
+    if (JSON.stringify(lotes).length > 45000) {
+        lotes.forEach(l => { if (l.Poligono) l.Poligono = simplificarPoligono(l.Poligono, 30); });
+        if (JSON.stringify(lotes).length > 45000) {
+            alert('Son demasiados lotes con contorno para un solo campo. Dividilo en dos campos.');
+            return;
+        }
+    }
+    const ubicacion = resumenUbicacion(lotes);
 
     // El socio ya no se elige por campo (pedido del 29/12): los socios son del
     // contrato. Un campo viejo que tenía uno lo conserva.
@@ -601,8 +680,8 @@ function guardarCampoModal() {
         Codigo_Contrato: contrato.Codigo,
         Establecimiento: establecimiento,
         Socio: campoEnEdicion.Socio || '',
-        Provincia: document.getElementById('mca-provincia').value.trim(),
-        Localidad: document.getElementById('mca-localidad').value.trim(),
+        Provincia: ubicacion.Provincia,
+        Localidad: ubicacion.Localidad,
         Lotes: lotes,
         usuario_registro: campoEnEdicion.usuario_registro ||
             ((typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''),
@@ -626,22 +705,90 @@ function ubicarLoteModalCampo(i) {
     elegirPuntoEnMapa('Ubicación del lote ' + (l.Lote || ''), l.Lat, l.Lon, punto => {
         l.Lat = punto.lat;
         l.Lon = punto.lon;
+        delete l.Provincia;
+        delete l.Localidad;
         pintarLotesModalCampo();
-        completarProvinciaLocalidad(punto);
-    });
+        completarUbicacionLote(l);
+    }, null, { poligono: l.Poligono });
 }
 
-async function completarProvinciaLocalidad(punto) {
-    const prov = document.getElementById('mca-provincia');
-    const loc = document.getElementById('mca-localidad');
-    if (prov.value.trim() && loc.value.trim()) return;
-    const u = await ubicacionDePunto(punto.lat, punto.lon);
-    if (!u) {
-        if (!prov.value.trim()) prov.placeholder = navigator.onLine ? 'No se encontró: escribila' : 'Sin señal: escribila o se completa después';
-        return;
+// Provincia y localidad del lote (cada lote puede estar en otro lugar:
+// reunión con Pablo, 30/12/2026). Sin señal queda para después.
+async function completarUbicacionLote(l) {
+    if (!tienePunto(l.Lat, l.Lon) || l.Provincia) return;
+    const u = await ubicacionDePunto(l.Lat, l.Lon);
+    if (!u) return;
+    l.Provincia = u.provincia;
+    l.Localidad = u.localidad;
+    if (campoEnEdicion && (campoEnEdicion.Lotes || []).includes(l)) pintarLotesModalCampo();
+}
+
+// --- KMZ/KML (kmz.js) ---
+let kmzLoteDestino = null;
+function elegirKmzLote(i) {
+    kmzLoteDestino = i;
+    document.getElementById('mca-kmz-lote').click();
+}
+
+function aplicarKmzALote(l, x) {
+    l.Poligono = x.poligono;
+    l.Sup_kmz = x.ha;
+    if (l.Sup_ha === undefined || l.Sup_ha === '') l.Sup_ha = x.ha;
+    if (!tienePunto(l.Lat, l.Lon)) {
+        l.Lat = x.centro.lat;
+        l.Lon = x.centro.lon;
+        delete l.Provincia;
+        delete l.Localidad;
     }
-    if (!prov.value.trim()) prov.value = u.provincia;
-    if (!loc.value.trim()) loc.value = u.localidad;
+}
+
+async function leerKmzConAviso(input) {
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return null;
+    try { return await leerArchivoLotes(file); }
+    catch (err) {
+        alert('No se pudo leer el archivo: ' + (err.message || err));
+        return null;
+    }
+}
+
+// Un archivo para UN lote: si trae varios contornos, se usa el que tiene su
+// nombre; si no, se pregunta cuál.
+async function importarKmzLote(input) {
+    const l = campoEnEdicion && campoEnEdicion.Lotes[kmzLoteDestino];
+    const lotes = await leerKmzConAviso(input);
+    if (!l || !lotes) return;
+    let x = lotes.length === 1 ? lotes[0]
+        : lotes.find(k => k.nombre.trim().toLowerCase() === String(l.Lote || '').trim().toLowerCase());
+    if (!x) {
+        const n = prompt('El archivo tiene ' + lotes.length + ' contornos. ¿Cuál es el lote ' + (l.Lote || '') + '?\n\n' +
+            lotes.map((k, i) => (i + 1) + '. ' + k.nombre + ' (' + numAR(k.ha) + ' ha)').join('\n'));
+        x = lotes[Number(n) - 1];
+        if (!x) return;
+    }
+    aplicarKmzALote(l, x);
+    if (!l.Lote) l.Lote = x.nombre;
+    pintarLotesModalCampo();
+    completarUbicacionLote(l);
+}
+
+// Un archivo con todo el campo: cada contorno va al lote con su nombre, y los
+// que no existen se crean.
+async function importarKmzCampo(input) {
+    const lotes = await leerKmzConAviso(input);
+    if (!lotes || !campoEnEdicion) return;
+    campoEnEdicion.Lotes = campoEnEdicion.Lotes || [];
+    let nuevos = 0, actualizados = 0;
+    lotes.forEach(x => {
+        let l = campoEnEdicion.Lotes.find(k => String(k.Lote || '').trim().toLowerCase() === x.nombre.trim().toLowerCase());
+        if (l) actualizados++;
+        else { l = { Lote: x.nombre.slice(0, 30) }; campoEnEdicion.Lotes.push(l); nuevos++; }
+        aplicarKmzALote(l, x);
+    });
+    pintarLotesModalCampo();
+    alert(`Se importaron ${lotes.length} lote${lotes.length === 1 ? '' : 's'}: ${nuevos} nuevo${nuevos === 1 ? '' : 's'} y ${actualizados} actualizado${actualizados === 1 ? '' : 's'}.\n\nRevisá los nombres y la superficie antes de guardar.`);
+    for (const l of campoEnEdicion.Lotes.slice()) await completarUbicacionLote(l);
 }
 
 // Provincia y localidad de un punto, con Georef (API oficial de datos.gob.ar,
@@ -666,18 +813,23 @@ async function ubicacionDePunto(lat, lon) {
 async function completarUbicacionesPendientes() {
     const e = leerEstructura();
     for (const c of e.campos) {
-        if (c.Provincia || c._error) continue;
-        const l = (c.Lotes || []).find(x => tienePunto(x.Lat, x.Lon));
-        if (!l) continue;
-        const u = await ubicacionDePunto(l.Lat, l.Lon);
-        if (!u) return; // sin señal o sin respuesta: se intenta la próxima vez
-        const fresco = leerEstructura();
-        const item = fresco.campos.find(x => x.Id_Campo === c.Id_Campo);
-        if (!item || item.Provincia) continue;
-        item.Provincia = u.provincia;
-        item.Localidad = item.Localidad || u.localidad;
-        item._synced = false;
-        guardarEstructura(fresco);
+        if (c._error) continue;
+        for (const l of (c.Lotes || [])) {
+            if (l.Provincia || !tienePunto(l.Lat, l.Lon)) continue;
+            const u = await ubicacionDePunto(l.Lat, l.Lon);
+            if (!u) return; // sin señal o sin respuesta: se intenta la próxima vez
+            const fresco = leerEstructura();
+            const item = fresco.campos.find(x => x.Id_Campo === c.Id_Campo);
+            const lote = item && (item.Lotes || []).find(x => x.Lote === l.Lote);
+            if (!lote || lote.Provincia) continue;
+            lote.Provincia = u.provincia;
+            lote.Localidad = u.localidad;
+            const r = resumenUbicacion(item.Lotes);
+            item.Provincia = r.Provincia;
+            item.Localidad = r.Localidad;
+            item._synced = false;
+            guardarEstructura(fresco);
+        }
     }
 }
 
@@ -709,6 +861,8 @@ function abrirInformesCampo() {
     renderInformesCampo();
     if (navigator.onLine) {
         cargarEstructuraDesdeGoogle().then(sincronizarEstructura);
+        cargarMediaRemota();
+        sincronizarMediaPendiente();
         if (typeof cargarListasDesdeGoogle === 'function') cargarListasDesdeGoogle();
         cargarInformesDesdeGoogle();
     }
@@ -875,7 +1029,7 @@ function pintarCarpetasCampos(campos, informes) {
                 <span class="cal-carpeta-nombre"><i class="fas fa-folder"></i> ${escInf(c.Establecimiento)}</span>
                 <span class="cal-carpeta-cantidad">${delCampo.length} informe${delCampo.length === 1 ? '' : 's'}</span>
             </div>
-            ${c.Localidad || c.Provincia ? `<div class="cal-carpeta-dato"><i class="fas fa-location-dot"></i> ${escInf([c.Localidad, c.Provincia].filter(Boolean).join(', '))}</div>` : ''}
+            ${ubicacionDelCampo(c) ? `<div class="cal-carpeta-dato"><i class="fas fa-location-dot"></i> ${escInf(ubicacionDelCampo(c))}</div>` : ''}
             ${c.Socio ? `<div class="cal-carpeta-dato">Socio: <b>${escInf(c.Socio)}</b></div>` : ''}
             <div class="cal-carpeta-dato">${lotes.length ? `Lotes: <b>${escInf(resumenLista(lotes, 4))}</b>` : 'Sin lotes cargados'}</div>
             <div class="cal-carpeta-dato">${ultimo ? `Último: <b>${tipoInforme(ultimo.Tipo).emoji} ${escInf(tipoInforme(ultimo.Tipo).label)}</b> · ${escInf(fechaCortaAR(ultimo.Fecha))}` : 'Sin informes todavía'}</div>
@@ -909,7 +1063,7 @@ function fichaCampo(c) {
     }).join('');
     return `<div class="inf-ficha">
         <div class="inf-ficha-datos">
-            ${c.Localidad || c.Provincia ? `<div><span>Ubicación</span><b>${escInf([c.Localidad, c.Provincia].filter(Boolean).join(', '))}</b></div>` : ''}
+            ${ubicacionDelCampo(c) ? `<div><span>Ubicación</span><b>${escInf(ubicacionDelCampo(c))}</b></div>` : ''}
             ${c.Socio ? `<div><span>Socio</span><b>${escInf(c.Socio)}</b></div>` : ''}
             <div class="inf-ficha-lotes"><span>Lotes</span>${lotes || '<b>Sin lotes cargados</b>'}</div>
         </div>
@@ -1014,8 +1168,9 @@ function abrirModalNuevoInforme() {
         [contrato && 'Contrato ' + contrato.Codigo, campo.Establecimiento, campo.Socio].filter(Boolean).join(' · ');
     document.getElementById('ni-fecha').value = hoyLocalISO();
     poblarResponsables(document.getElementById('ni-responsable'));
-    nuevoInformeSel = { tipo: nuevoInformeSel.tipo || 'siembra', alcance: 'general', lotes: [] };
-    if (nuevoInformeSel.tipo === 'gira' && (campo.Lotes || []).length) nuevoInformeSel.alcance = 'lotes';
+    // Pablo trabaja siempre por lote (reunión 30/12/2026): si el campo tiene
+    // lotes, el informe arranca en "Por lote". "Todo el campo" sigue a mano.
+    nuevoInformeSel = { tipo: nuevoInformeSel.tipo || 'siembra', alcance: (campo.Lotes || []).length ? 'lotes' : 'general', lotes: [] };
     pintarModalNuevoInforme();
     document.getElementById('modal-nuevo-informe').classList.add('active');
 }
@@ -1066,8 +1221,6 @@ function pintarModalNuevoInforme() {
 // La gira previa mide el agua útil lote por lote: arranca en "Por lote".
 function elegirEtapaNuevoInforme(id) {
     nuevoInformeSel.tipo = id;
-    const campo = campoPorId(carpetaCampo);
-    if (id === 'gira' && campo && (campo.Lotes || []).length) nuevoInformeSel.alcance = 'lotes';
     pintarModalNuevoInforme();
 }
 
@@ -1110,8 +1263,10 @@ async function empezarInforme() {
         Variedad: contrato.Variedad || '',
         Id_Campo: campo.Id_Campo,
         Establecimiento: campo.Establecimiento,
-        Provincia: campo.Provincia || '',
-        Localidad: campo.Localidad || '',
+        // La ubicación es la de los lotes del informe (o de todo el campo).
+        Provincia: resumenUbicacion(porLote ? catalogo.filter(l => nuevoInformeSel.lotes.includes(l.Lote)) : catalogo).Provincia || campo.Provincia || '',
+        Localidad: resumenUbicacion(porLote ? catalogo.filter(l => nuevoInformeSel.lotes.includes(l.Lote)) : catalogo).Localidad || campo.Localidad || '',
+        Ubicacion: resumenUbicacion(porLote ? catalogo.filter(l => nuevoInformeSel.lotes.includes(l.Lote)) : catalogo).texto,
         // Los socios son del contrato; un campo viejo puede traer el suyo.
         Socio: campo.Socio || (contrato.Socios || []).join(', '),
         Fecha: fecha,
@@ -1171,11 +1326,13 @@ function renderLotesInforme() {
 
     cont.innerHTML = inf.Lotes.map((l, i) => {
         const campos = t.camposLote.map(k => campoMedicionHtml(k, l, i)).join('');
+        // Un lote ya elegido en otra tarjeta no se ofrece de nuevo.
+        const usados = inf.Lotes.filter((x, j) => j !== i).map(x => x.Lote);
         const cabeza = general
             ? `<div class="inf-lote-general"><i class="fas fa-border-all"></i> ${escInf(LOTE_GENERAL)}</div>`
             : `<select class="inf-lote-select" onchange="setCampoLote(${i},'Lote',this.value)">
                     <option value="">— Elegí el lote —</option>
-                    ${lotesCatalogo.map(x => `<option value="${escInf(x)}" ${x === l.Lote ? 'selected' : ''}>${escInf(x)}</option>`).join('')}
+                    ${lotesCatalogo.filter(x => x === l.Lote || !usados.includes(x)).map(x => `<option value="${escInf(x)}" ${x === l.Lote ? 'selected' : ''}>${escInf(x)}</option>`).join('')}
                     ${l.Lote && !lotesCatalogo.includes(l.Lote) ? `<option value="${escInf(l.Lote)}" selected>${escInf(l.Lote)}</option>` : ''}
                 </select>
                 <button type="button" class="btn-inf-borrar" onclick="eliminarLoteInforme(${i})" title="Quitar lote">
@@ -1186,6 +1343,7 @@ function renderLotesInforme() {
             <div class="inf-lote-campos">${campos}</div>
         </div>`;
     }).join('');
+    poblarAntecesores();
 }
 
 function campoMedicionHtml(k, l, i) {
@@ -1195,6 +1353,7 @@ function campoMedicionHtml(k, l, i) {
     if (def.tipo === 'surco') return surcoHtml(l, i, def.surco);
     if (def.tipo === 'agua_util') return aguaUtilHtml(l, i);
     if (def.tipo === 'estadio') return estadioHtml(l, i);
+    if (def.tipo === 'antecesor') return antecesorHtml(l, i);
     if (def.tipo === 'componentes') return componentesHtml(l, i);
     if (def.tipo === 'madurez') return madurezHtml(l, i);
     if (def.tipo === 'select') {
@@ -1222,6 +1381,12 @@ function campoMedicionHtml(k, l, i) {
 function agregarLoteInforme() {
     if (!informeActual) return;
     informeActual.Lotes = informeActual.Lotes || [];
+    const c = campoPorId(informeActual.Id_Campo);
+    const catalogo = ((c && c.Lotes) || []).map(x => x.Lote);
+    if (catalogo.length && catalogo.every(x => informeActual.Lotes.some(l => l.Lote === x))) {
+        alert('Ya están todos los lotes del campo en este informe.');
+        return;
+    }
     informeActual.Lotes.push({ Lote: '' });
     guardarInformeLocal(renderLotesInforme);
 }
@@ -1238,12 +1403,22 @@ function setCampoLote(i, campo, valor) {
     // "14.3" se leía después como 143 (parseNumeroUsuario, en app.js).
     const def = CAMPOS_LOTE[campo];
     if (def && def.tipo === 'num' && String(valor).trim() !== '') valor = parseNumeroUsuario(valor);
-    if (campo === 'p100' || campo === 'rinde_est') valor = String(valor).trim() === '' ? '' : parseNumeroUsuario(valor);
+    if (campo === 'p100' || campo === 'rinde_est' || campo === 'perdida_pct') valor = String(valor).trim() === '' ? '' : parseNumeroUsuario(valor);
     informeActual.Lotes[i][campo] = valor;
     // El estadio decide qué conteos se piden: se vuelve a pintar el lote.
     if (campo === 'estadio') { guardarInformeLocal(renderLotesInforme); return; }
-    if (campo === 'p100') { recalcularLote(informeActual.Lotes[i]); pintarResultadosLote(i); }
-    // Al elegir el lote, se trae su distancia entre líneas para la población.
+    if (campo === 'p100' || campo === 'perdida_pct') { recalcularLote(informeActual.Lotes[i]); pintarResultadosLote(i); }
+    // Al elegir el lote, se trae su última población (para el rinde) y su
+    // distancia entre líneas.
+    if (campo === 'Lote' && (informeActual.Tipo === 'posemergencia' || informeActual.Tipo === 'secado')) {
+        const l = informeActual.Lotes[i];
+        obtenerInformesTodos().then(previos => {
+            const ref = poblacionAnterior(previos.filter(x => x.Id_Informe !== informeActual.Id_Informe), informeActual.Id_Campo, valor);
+            if (ref) l.pob_anterior = ref; else delete l.pob_anterior;
+            recalcularLote(l);
+            guardarInformeLocal(renderLotesInforme);
+        });
+    }
     if (campo === 'Lote') {
         const c = campoPorId(informeActual.Id_Campo);
         const delCatalogo = ((c && c.Lotes) || []).find(x => x.Lote === valor);
@@ -1395,14 +1570,62 @@ function setMetrosSurco(i, tipo, metros) {
     guardarInformeLocal(renderLotesInforme);
 }
 
+// --- 7.2 bis' Cultivo antecesor (gira previa) ---
+// La lista es la de cultivos compartida (listas.js): si falta uno, se agrega
+// desde el mismo desplegable y lo ven todos.
+const ESTADOS_ANTECESOR = ['Cosechado', 'En pie', 'Cultivo de cobertura'];
+
+function antecesorHtml(l, i) {
+    const val = l.antecesor_estado || '';
+    return `<div class="form-group">
+            <label>Cultivo antecesor</label>
+            <select id="antecesor-${i}" onchange="setAntecesor(${i}, this)"></select>
+        </div>
+        <div class="form-group">
+            <label>¿Cómo está?</label>
+            <select onchange="setCampoLote(${i},'antecesor_estado',this.value)">
+                <option value="">—</option>
+                ${ESTADOS_ANTECESOR.map(o => `<option ${o === val ? 'selected' : ''}>${escInf(o)}</option>`).join('')}
+            </select>
+        </div>`;
+}
+
+// El <select> del antecesor se llena después de pintar (poblarSelectLista
+// trabaja sobre el elemento).
+function poblarAntecesores() {
+    if (!informeActual || typeof poblarSelectLista !== 'function') return;
+    (informeActual.Lotes || []).forEach((l, i) => {
+        const sel = document.getElementById('antecesor-' + i);
+        if (sel) poblarSelectLista(sel, 'cultivo', undefined, l.antecesor || '');
+    });
+}
+
+function setAntecesor(i, select) {
+    if (typeof cambioSelectLista === 'function') cambioSelectLista(select, 'cultivo', undefined, 'cultivo');
+    const v = select.value === (typeof OPCION_AGREGAR !== 'undefined' ? OPCION_AGREGAR : '__agregar__') ? '' : select.value;
+    setCampoLote(i, 'antecesor', v);
+}
+
 // --- 7.2' Estado fenológico (escala según el cultivo) ---
 function opcionesEstadio(cultivo) {
-    return /garbanzo/i.test(cultivo || '') ? ESTADIOS_GARBANZO : ESTADIOS.map(c => [c, '']);
+    const c = cultivo || '';
+    if (/garbanzo/i.test(c)) return ESTADIOS_GARBANZO;
+    if (/soja/i.test(c)) return ESTADIOS_SOJA;
+    if (/ma[ií]z/i.test(c)) return ESTADIOS_MAIZ;
+    return ESTADIOS.map(x => [x, '']);
 }
 
 function textoEstadio(codigo, cultivo) {
     const e = opcionesEstadio(cultivo).find(x => x[0] === codigo);
     return e && e[1] ? `${codigo} — ${e[1]}` : String(codigo || '');
+}
+
+function ayudaEscala(cultivo) {
+    const c = cultivo || '';
+    if (/garbanzo/i.test(c)) return 'Escala de garbanzo: los nudos se cuentan en el tallo principal.';
+    if (/soja/i.test(c)) return 'Escala de Fehr y Caviness.';
+    if (/ma[ií]z/i.test(c)) return 'Escala de Ritchie y Hanway.';
+    return '';
 }
 
 // R3 → 3; cualquier estadio vegetativo → 0.
@@ -1422,7 +1645,7 @@ function estadioHtml(l, i) {
             ${opciones.map(o => `<option value="${escInf(o[0])}" ${o[0] === val ? 'selected' : ''}>${escInf(textoEstadio(o[0], cultivo))}</option>`).join('')}
             ${val && !opciones.some(o => o[0] === val) ? `<option selected>${escInf(val)}</option>` : ''}
         </select>
-        ${/garbanzo/i.test(cultivo || '') ? '<small class="inf-ayuda">Escala de garbanzo: los nudos se cuentan en el tallo principal.</small>' : ''}</div>`;
+        ${ayudaEscala(cultivo) ? `<small class="inf-ayuda">${ayudaEscala(cultivo)}</small>` : ''}</div>`;
 }
 
 // --- 7.2'' Componentes del rinde (vainas, granos, peso de 100 granos) ---
@@ -1430,9 +1653,15 @@ function estadioHtml(l, i) {
 // ("El cultivo de garbanzo en Argentina", pág. 106). La app lo propone y el
 // agrónomo lo puede corregir a mano. Si en esta visita no se contaron plantas,
 // se usa la última población medida en el lote (pob_anterior).
+// La población contada después de la emergencia es la más sólida (muchos
+// conteos); en las visitas siguientes Pablo no recuenta: le descuenta el % de
+// plantas perdidas desde ese conteo (reunión 30/12/2026). Ej.: 100 → 96 = 4 %.
 function poblacionParaRinde(l) {
-    if (l.plantas_ha !== undefined && l.plantas_ha !== '') return { plantas_ha: Number(l.plantas_ha), fecha: '' };
-    return l.pob_anterior && l.pob_anterior.plantas_ha ? l.pob_anterior : null;
+    if (l.plantas_ha !== undefined && l.plantas_ha !== '') return { plantas_ha: Number(l.plantas_ha), fecha: '', base: Number(l.plantas_ha), perdida: 0 };
+    if (!(l.pob_anterior && l.pob_anterior.plantas_ha)) return null;
+    const perdida = Math.min(100, Math.max(0, Number(l.perdida_pct) || 0));
+    const base = Number(l.pob_anterior.plantas_ha);
+    return { plantas_ha: Math.round(base * (1 - perdida / 100)), fecha: l.pob_anterior.fecha || '', base, perdida };
 }
 
 function calcularRinde(l) {
@@ -1451,6 +1680,15 @@ function faltanParaRinde(l) {
     return f;
 }
 
+// En la prueba se cargó 400 (el peso de MIL granos): el rinde daba diez veces más.
+function p100Sospechoso(l) { return Number(l.p100) > 150; }
+
+function textoPoblacionRinde(pob) {
+    if (!pob || !pob.fecha) return '';
+    return `población del ${fechaCortaAR(pob.fecha)}: ${numAR(pob.base)} pl/ha` +
+        (pob.perdida ? `, −${numAR(pob.perdida)} % de pérdida → ${numAR(pob.plantas_ha)} pl/ha` : '');
+}
+
 function textoComponentes(l) {
     const partes = [];
     const nv = (l.vainas_conteos || []).length, ng = (l.granos_conteos || []).length;
@@ -1458,15 +1696,24 @@ function textoComponentes(l) {
     if (l.granos_vaina !== undefined && l.granos_vaina !== '') partes.push(`${numAR(l.granos_vaina)} granos/vaina${ng ? ` (${ng} vaina${ng === 1 ? '' : 's'})` : ''}`);
     if (l.rinde_calc !== undefined && l.rinde_calc !== '') {
         const pob = poblacionParaRinde(l);
-        partes.push(`Rinde por componentes: ${numAR(l.rinde_calc)} kg/ha` + (pob && pob.fecha ? ` (con la población del ${fechaCortaAR(pob.fecha)})` : ''));
+        partes.push(`Rinde por componentes: ${numAR(l.rinde_calc)} kg/ha` + (pob && pob.fecha ? ` (${textoPoblacionRinde(pob)})` : ''));
     } else {
         const f = faltanParaRinde(l);
         if (f.length < 4) partes.push('Para el rinde falta: ' + f.join(', '));
     }
+    if (p100Sospechoso(l)) partes.push('⚠️ ¿Peso de 100 granos? Parece el de 1000 (el garbanzo pesa ≈ 40–55 g cada 100)');
     return partes.join(' · ') || 'Cargá los conteos.';
 }
 
 function componentesHtml(l, i) {
+    const cultivo = (informeActual && informeActual.Cultivo) || '';
+    if (cultivo && !RE_LEGUMBRE.test(cultivo)) {
+        return `<div class="form-group">
+            <label>Rinde estimado (kg/ha)</label>
+            <input type="text" inputmode="decimal" value="${escInf(l.rinde_est === undefined || l.rinde_est === '' ? '' : numAR(l.rinde_est))}"
+                   placeholder="0" onchange="setCampoLote(${i},'rinde_est',this.value)">
+        </div>`;
+    }
     const enSecado = informeActual && informeActual.Tipo === 'secado';
     const nivel = enSecado ? 9 : nivelReproductivo(l.estadio);
     if (nivel < 3) {
@@ -1489,7 +1736,14 @@ function componentesHtml(l, i) {
             <label>Peso de 100 granos (g)</label>
             <input type="text" inputmode="decimal" value="${escInf(l.p100 === undefined || l.p100 === '' ? '' : numAR(l.p100))}"
                    placeholder="Ej. 45" onchange="setCampoLote(${i},'p100',this.value)">
+            <small class="inf-ayuda">De 100 granos, no de 1000.</small>
         </div>
+        ${(l.plantas_ha === undefined || l.plantas_ha === '') && l.pob_anterior && l.pob_anterior.plantas_ha ? `<div class="form-group">
+            <label>Pérdida de plantas (%)</label>
+            <input type="text" inputmode="decimal" value="${escInf(l.perdida_pct === undefined || l.perdida_pct === '' ? '' : numAR(l.perdida_pct))}"
+                   placeholder="0" onchange="setCampoLote(${i},'perdida_pct',this.value)">
+            <small class="inf-ayuda">Desde el conteo del ${escInf(fechaCortaAR(l.pob_anterior.fecha))} (${escInf(numAR(l.pob_anterior.plantas_ha))} pl/ha).</small>
+        </div>` : ''}
         <div class="form-group">
             <label>Rinde estimado (kg/ha)</label>
             <input type="text" inputmode="decimal" id="rinde-${i}" value="${escInf(l.rinde_est === undefined || l.rinde_est === '' ? '' : numAR(l.rinde_est))}"
@@ -1676,7 +1930,7 @@ function ubicarPuntoAU(i, j) {
         p.lat = punto.lat;
         p.lon = punto.lon;
         guardarInformeLocal(renderLotesInforme);
-    }, { lat: delCatalogo.Lat, lon: delCatalogo.Lon });
+    }, { lat: delCatalogo.Lat, lon: delCatalogo.Lon }, { poligono: delCatalogo.Poligono });
 }
 
 // --- 7.2 ter Marcar un punto en el mapa ---
@@ -1685,8 +1939,10 @@ function ubicarPuntoAU(i, j) {
 // igual: el GPS del celular no necesita señal.
 const puntoMapa = { mapa: null, marcador: null, punto: null, alElegir: null };
 
-function elegirPuntoEnMapa(titulo, lat, lon, alElegir, centro) {
+function elegirPuntoEnMapa(titulo, lat, lon, alElegir, centro, opciones) {
+    const poligono = opciones && Array.isArray(opciones.poligono) && opciones.poligono.length > 2 ? opciones.poligono : null;
     puntoMapa.alElegir = alElegir;
+    document.getElementById('pm-coord-texto').value = '';
     puntoMapa.punto = tienePunto(lat, lon) ? { lat: Number(lat), lon: Number(lon) } : null;
     document.getElementById('pm-titulo').textContent = titulo || 'Marcar ubicación';
     document.getElementById('modal-punto-mapa').classList.add('active');
@@ -1703,11 +1959,16 @@ function elegirPuntoEnMapa(titulo, lat, lon, alElegir, centro) {
             L.control.layers(capas, null, { position: 'topright' }).addTo(puntoMapa.mapa);
             puntoMapa.mapa.on('click', ev => marcarPuntoMapa(ev.latlng.lat, ev.latlng.lng));
         }
+        // El contorno del lote (KMZ), si lo tiene: se ve dónde termina el lote.
+        if (puntoMapa.contorno) { puntoMapa.contorno.remove(); puntoMapa.contorno = null; }
+        if (poligono) puntoMapa.contorno = L.polygon(poligono, { color: '#ffd400', weight: 2, fillOpacity: 0.12 }).addTo(puntoMapa.mapa);
         // El div estaba oculto: Leaflet tiene que volver a medirlo.
         setTimeout(() => {
             puntoMapa.mapa.invalidateSize();
             const c = puntoMapa.punto || (centro && tienePunto(centro.lat, centro.lon) ? { lat: Number(centro.lat), lon: Number(centro.lon) } : null);
-            if (c) puntoMapa.mapa.setView([c.lat, c.lon], 15); else puntoMapa.mapa.setView([-28, -62], 5);
+            if (puntoMapa.contorno && !puntoMapa.punto) puntoMapa.mapa.fitBounds(puntoMapa.contorno.getBounds(), { padding: [20, 20] });
+            else if (c) puntoMapa.mapa.setView([c.lat, c.lon], 15);
+            else puntoMapa.mapa.setView([-28, -62], 5);
         }, 60);
     }
     pintarPuntoMapa(hayMapa ? '' : 'Sin señal no se ve el mapa: parate en el lugar y tocá “Mi ubicación”.');
@@ -1728,6 +1989,24 @@ function pintarPuntoMapa(extra) {
     document.getElementById('pm-coords').textContent =
         [p ? '📍 ' + textoPunto(p.lat, p.lon) : 'Sin punto marcado', extra].filter(Boolean).join(' · ');
     document.getElementById('pm-usar').disabled = !p;
+}
+
+// Coordenadas escritas a mano: "-26.507, -61.174" o "-26,507 -61,174".
+function leerCoordenadasTexto(texto) {
+    const t = String(texto || '').trim();
+    let partes = t.split(/[;\s]+|,\s+/).filter(Boolean);
+    if (partes.length !== 2) partes = t.split(',').map(x => x.trim()).filter(Boolean);
+    if (partes.length !== 2) return null;
+    const [lat, lon] = partes.map(x => Number(x.replace(',', '.')));
+    if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    return { lat, lon };
+}
+
+function irACoordenadas() {
+    const c = leerCoordenadasTexto(document.getElementById('pm-coord-texto').value);
+    if (!c) { pintarPuntoMapa('No entendí las coordenadas: escribilas como -26.5070, -61.1740'); return; }
+    marcarPuntoMapa(c.lat, c.lon);
+    if (puntoMapa.mapa && navigator.onLine) puntoMapa.mapa.setView([c.lat, c.lon], 15);
 }
 
 function puntoMapaMiUbicacion() {
@@ -1766,9 +2045,13 @@ function renderBloquesTexto() {
         const def = BLOQUES_TEXTO[k];
         if (!def) return '';
         const estado = inf.Textos[k] || { chips: [], texto: '' };
-        const chips = def.chips.map(c => `
+        // Frases de fábrica + las que fue sumando el agrónomo (lista compartida
+        // "frase" con el bloque como padre) + las del informe que ya no estén.
+        const frases = frasesDelBloque(k, def).concat((estado.chips || []).filter(c => !frasesDelBloque(k, def).includes(c)));
+        const chips = def.chips.length || frases.length ? frases.map(c => `
             <button type="button" class="chip-frase ${(estado.chips || []).includes(c) ? 'activo' : ''}"
-                    onclick="toggleChipBloque('${k}', this.dataset.frase)" data-frase="${escInf(c)}">${escInf(c)}</button>`).join('');
+                    onclick="toggleChipBloque('${k}', this.dataset.frase)" data-frase="${escInf(c)}">${escInf(c)}</button>`).join('') +
+            `<button type="button" class="chip-frase chip-frase-agregar" onclick="agregarFraseBloque('${k}')" title="Agregar una frase a la lista">➕ Agregar</button>` : '';
         const desplegable = def.opciones
             ? `<select class="inf-bloque-select" onchange="setValorBloque('${k}', this.value)">
                     <option value="">— Elegí —</option>
@@ -1812,6 +2095,23 @@ function estadoBloque(k) {
     estado.chips = estado.chips || [];
     informeActual.Textos[k] = estado;
     return estado;
+}
+
+function frasesDelBloque(k, def) {
+    const extra = (typeof opcionesLista === 'function') ? opcionesLista('frase', k) : [];
+    return def.chips.concat(extra.filter(x => !def.chips.some(c => c.toLowerCase() === x.toLowerCase())));
+}
+
+// La frase nueva queda en la lista de todos (listas.js) y marcada en este informe.
+function agregarFraseBloque(k) {
+    if (!informeActual || typeof agregarOpcionLista !== 'function') return;
+    const def = BLOQUES_TEXTO[k];
+    const texto = prompt('Nueva frase para "' + (def ? def.label : k) + '":');
+    const frase = agregarOpcionLista('frase', texto, k);
+    if (!frase) return;
+    const estado = estadoBloque(k);
+    if (!estado.chips.includes(frase)) estado.chips.push(frase);
+    guardarInformeLocal(renderBloquesTexto);
 }
 
 function toggleChipBloque(k, frase) {
@@ -1942,6 +2242,8 @@ function agregarMediaInforme(input) {
         const esImagen = file.type.indexOf('image/') === 0;
         const seguir = blob => {
             guardarMediaEnDB({
+                Id_Media: 'M-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+                Version: String(Date.now()),
                 Id_Informe: informeActual.Id_Informe,
                 Tipo: esImagen ? 'foto' : (file.type.indexOf('video/') === 0 ? 'video' : 'audio'),
                 Nombre: file.name || ('archivo.' + (file.type.split('/')[1] || 'bin')),
@@ -1952,7 +2254,10 @@ function agregarMediaInforme(input) {
                 Blob: blob,
                 Estado_Subida: 'solo_local'
             }, () => {
-                if (--pendientes === 0) cargarMediaDelInforme(renderMediaInforme);
+                if (--pendientes === 0) {
+                    cargarMediaDelInforme(renderMediaInforme);
+                    sincronizarMediaPendiente();
+                }
             });
         };
         if (esImagen) comprimirYEtiquetar(file, etiqueta, seguir);
@@ -2032,13 +2337,19 @@ function cargarMediaDelInforme(cb) {
     if (!db || !informeActual || !db.objectStoreNames.contains('informes_media')) { if (cb) cb(); return; }
     const tx = db.transaction(['informes_media'], 'readonly');
     const idx = tx.objectStore('informes_media').index('por_informe');
-    idx.getAll(informeActual.Id_Informe).onsuccess = function (e) {
+    const idInforme = informeActual.Id_Informe;
+    idx.getAll(idInforme).onsuccess = function (e) {
         mediaActual = (e.target.result || []).map(m => {
             // objectURL solo para mostrar: el Blob sigue viviendo en IndexedDB,
             // no se duplica en memoria.
             const copia = Object.assign({}, m);
             copia.url = m.Blob ? URL.createObjectURL(m.Blob) : '';
             return copia;
+        });
+        // Las que se subieron desde otro equipo: se ven desde el servidor.
+        const locales = new Set(mediaActual.map(m => m.Id_Media).filter(Boolean));
+        mediaRemota.filter(m => m.Id_Informe === idInforme && !locales.has(m.Id_Media)).forEach(m => {
+            mediaActual.push(Object.assign({ remoto: true, url: m.Url, Tamanio: Number(m.Tamanio) || 0 }, m));
         });
         if (cb) cb();
     };
@@ -2057,29 +2368,247 @@ function renderMediaInforme() {
     const kb = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB';
 
     cont.innerHTML = mediaActual.map((m, i) => {
-        const vista = m.Tipo === 'foto'
-            ? `<img src="${m.url}" alt="${escInf(m.Etiqueta)}">`
-            : (m.Tipo === 'video'
-                ? `<video src="${m.url}" controls preload="metadata"></video>`
-                : `<div class="inf-media-audio"><i class="fas fa-microphone-lines"></i><audio src="${m.url}" controls></audio></div>`);
+        let vista;
+        if (m.remoto && m.Tipo !== 'foto') {
+            vista = `<a class="inf-media-remoto" href="${escInf(m.url)}" target="_blank" rel="noopener"><i class="fas fa-${m.Tipo === 'video' ? 'film' : 'microphone-lines'}"></i> Abrir ${escInf(m.Tipo)}</a>`;
+        } else {
+            vista = m.Tipo === 'foto'
+                ? `<img src="${escInf(m.url)}" alt="${escInf(m.Descripcion || m.Etiqueta)}">`
+                : (m.Tipo === 'video'
+                    ? `<video src="${m.url}" controls preload="metadata"></video>`
+                    : `<div class="inf-media-audio"><i class="fas fa-microphone-lines"></i><audio src="${m.url}" controls></audio></div>`);
+        }
+        // El texto se escribe sobre la imagen guardada en ESTE celular: una
+        // foto que vino de otro equipo se ve, pero no se re-escribe.
+        const texto = m.Tipo === 'foto' && !m.remoto
+            ? `<input type="text" class="inf-media-texto" maxlength="80" value="${escInf(m.Descripcion || '')}"
+                      placeholder="Texto en la foto (ej. R3, isoca medidora)" onchange="setTextoFoto(${m.id}, this.value)">`
+            : (m.Descripcion ? `<span class="inf-media-desc">${escInf(m.Descripcion)}</span>` : '');
         return `<div class="inf-media-item">
             ${vista}
+            ${texto}
             <div class="inf-media-pie">
                 <span>${escInf(m.Etiqueta || m.Nombre)} · ${kb(m.Tamanio || 0)}</span>
-                <button type="button" class="btn-inf-borrar" onclick="eliminarMediaInforme(${m.id})" title="Quitar"><i class="fas fa-trash"></i></button>
+                ${estadoSubidaHtml(m)}
+                <button type="button" class="btn-inf-borrar" onclick="eliminarMediaInforme(${m.remoto ? `'${escInf(m.Id_Media)}'` : m.id})" title="Quitar"><i class="fas fa-trash"></i></button>
             </div>
         </div>`;
     }).join('');
 }
 
+// Tocar una foto la abre a pantalla completa (visor-fotos.js), con todas
+// las fotos del informe para pasar de una a otra.
+document.addEventListener('click', e => {
+    const img = e.target.closest && e.target.closest('#ia-media .inf-media-item img');
+    if (!img || typeof abrirVisorFotos !== 'function') return;
+    const imgs = Array.from(document.querySelectorAll('#ia-media .inf-media-item img'));
+    abrirVisorFotos(imgs.map(i => ({ src: i.currentSrc || i.src, nombre: i.alt || 'Foto' })), Math.max(0, imgs.indexOf(img)));
+});
+
+function estadoSubidaHtml(m) {
+    if (m.remoto) return '<span class="inf-media-estado" title="Se subió desde otro equipo"><i class="fas fa-cloud"></i></span>';
+    if (m.Estado_Subida === 'subido') return '<span class="inf-media-estado ok" title="Guardada en el servidor"><i class="fas fa-cloud"></i></span>';
+    if (m.Estado_Subida === 'muy_grande') return '<span class="inf-media-estado" title="Muy grande para subir: queda solo en este celular"><i class="fas fa-mobile-screen"></i></span>';
+    return '<span class="inf-media-estado" title="Se sube cuando haya señal"><i class="fas fa-cloud-arrow-up"></i></span>';
+}
+
+// --- 8.1 Texto sobre la foto (Pablo, 30/12/2026) ---
+// Se escribe arriba de la imagen, en una franja oscura, como lo hacen hoy en
+// WhatsApp. La foto sin texto queda guardada aparte (Blob_Base): cambiar el
+// texto no lo escribe dos veces.
+function estamparTextoFoto(blob, texto) {
+    return new Promise(resolve => {
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = function () {
+            URL.revokeObjectURL(url);
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width; canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            const t = String(texto || '').trim();
+            if (t) {
+                const fs = Math.max(18, Math.round(img.height * 0.05));
+                ctx.font = `700 ${fs}px Arial, sans-serif`;
+                const lineas = partirTextoFoto(ctx, t, img.width - fs * 2).slice(0, 3);
+                const alto = fs * (lineas.length * 1.3 + 0.8);
+                ctx.fillStyle = 'rgba(0,0,0,0.55)';
+                ctx.fillRect(0, 0, img.width, alto);
+                ctx.fillStyle = '#ffffff';
+                ctx.textBaseline = 'top';
+                lineas.forEach((l, i) => ctx.fillText(l, fs, fs * 0.4 + i * fs * 1.3));
+            }
+            canvas.toBlob(b => resolve(b || blob), 'image/jpeg', 0.8);
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); resolve(blob); };
+        img.src = url;
+    });
+}
+
+function partirTextoFoto(ctx, texto, ancho) {
+    const lineas = [];
+    let actual = '';
+    texto.split(/\s+/).forEach(palabra => {
+        const prueba = actual ? actual + ' ' + palabra : palabra;
+        if (ctx.measureText(prueba).width > ancho && actual) { lineas.push(actual); actual = palabra; }
+        else actual = prueba;
+    });
+    if (actual) lineas.push(actual);
+    return lineas;
+}
+
+function setTextoFoto(id, texto) {
+    if (!db || !db.objectStoreNames.contains('informes_media')) return;
+    const leer = db.transaction(['informes_media'], 'readonly').objectStore('informes_media').get(id);
+    leer.onsuccess = async function () {
+        const rec = leer.result;
+        if (!rec || !rec.Blob) return;
+        if (!rec.Blob_Base) rec.Blob_Base = rec.Blob;
+        rec.Descripcion = String(texto || '').trim();
+        rec.Blob = await estamparTextoFoto(rec.Blob_Base, rec.Descripcion);
+        rec.Tamanio = rec.Blob.size;
+        // Otra versión: se vuelve a subir y reemplaza la del servidor.
+        rec.Version = String(Date.now());
+        if (rec.Estado_Subida === 'subido') rec.Estado_Subida = 'solo_local';
+        const tx = db.transaction(['informes_media'], 'readwrite');
+        tx.objectStore('informes_media').put(rec);
+        tx.oncomplete = function () {
+            cargarMediaDelInforme(renderMediaInforme);
+            sincronizarMediaPendiente();
+        };
+    };
+}
+
+// --- 8.2 Subida al servidor ---
+// De a un archivo y en segundo plano, cuando hay señal. Un video de más de
+// 20 MB no se sube (Apps Script no lo aguanta bien): queda en el celular y
+// sigue viajando por WhatsApp.
+const MAX_SUBIDA_MEDIA = 20 * 1024 * 1024;
+const CLAVE_MEDIA_BORRAR = 'braun_inf_media_borrar';
+let mediaRemota = [];
+let _subiendoMedia = false;
+
+function blobABase64(blob) {
+    return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(blob);
+    });
+}
+
+function todaLaMediaLocal() {
+    return new Promise(resolve => {
+        if (!db || !db.objectStoreNames.contains('informes_media')) { resolve([]); return; }
+        const req = db.transaction(['informes_media'], 'readonly').objectStore('informes_media').getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+    });
+}
+
+function actualizarMediaLocal(id, cambios, siVersion) {
+    return new Promise(resolve => {
+        const tx = db.transaction(['informes_media'], 'readwrite');
+        const store = tx.objectStore('informes_media');
+        store.get(id).onsuccess = function (e) {
+            const rec = e.target.result;
+            // Si le cambiaron el texto mientras se subía, lo subido es viejo.
+            if (!rec || (siVersion !== undefined && rec.Version !== siVersion)) return;
+            store.put(Object.assign(rec, cambios));
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+    });
+}
+
+function leerBorradosPendientes() {
+    try { return JSON.parse(localStorage.getItem(CLAVE_MEDIA_BORRAR) || '[]'); } catch (e) { return []; }
+}
+function guardarBorradosPendientes(lista) {
+    try { localStorage.setItem(CLAVE_MEDIA_BORRAR, JSON.stringify(lista)); } catch (e) { /* sin localStorage */ }
+}
+
+async function sincronizarMediaPendiente() {
+    if (_subiendoMedia || !db || !navigator.onLine || typeof enviarAlBackend !== 'function') return;
+    _subiendoMedia = true;
+    let cambio = false;
+    try {
+        // Primero los borrados que quedaron sin señal.
+        for (const idMedia of leerBorradosPendientes()) {
+            try {
+                const r = await enviarAlBackend({ _accion: 'eliminar_media_informe', Id_Media: idMedia });
+                if (r && r.confirmado) guardarBorradosPendientes(leerBorradosPendientes().filter(x => x !== idMedia));
+            } catch (err) { console.warn('[informes] No se pudo borrar una foto del servidor:', err); }
+        }
+        for (const m of await todaLaMediaLocal()) {
+            if (!m.Blob || m.Estado_Subida === 'subido' || m.Estado_Subida === 'muy_grande' || m.Estado_Subida === 'rechazado') continue;
+            if (!navigator.onLine) break;
+            if (m.Blob.size > MAX_SUBIDA_MEDIA) { await actualizarMediaLocal(m.id, { Estado_Subida: 'muy_grande' }); cambio = true; continue; }
+            // Archivos de antes del 30/12: reciben su identificador ahora.
+            if (!m.Id_Media || !m.Version) {
+                m.Id_Media = m.Id_Media || ('M-' + m.id + '-' + Date.now());
+                m.Version = m.Version || String(Date.now());
+                await actualizarMediaLocal(m.id, { Id_Media: m.Id_Media, Version: m.Version });
+            }
+            try {
+                const r = await enviarAlBackend({
+                    _accion: 'subir_media_informe', Id_Media: m.Id_Media, Id_Informe: m.Id_Informe, Tipo: m.Tipo,
+                    Nombre: m.Nombre, MimeType: m.MimeType || m.Blob.type, Descripcion: m.Descripcion || '',
+                    Lote: m.Lote || '', Etiqueta: m.Etiqueta || '', Version: m.Version,
+                    Base64: await blobABase64(m.Blob),
+                    usuario_registro: (typeof usuarioRegistroActual === 'function') ? usuarioRegistroActual() : ''
+                });
+                if (r && r.confirmado) {
+                    const resp = r.respuesta || {};
+                    await actualizarMediaLocal(m.id, { Estado_Subida: 'subido', Url: resp.Url || '', File_Id: resp.File_Id || '' }, m.Version);
+                    cambio = true;
+                }
+            } catch (err) {
+                if (err && err.rechazadoPorBackend) {
+                    console.warn('[informes] El servidor rechazó un archivo:', err.message);
+                    await actualizarMediaLocal(m.id, { Estado_Subida: 'rechazado', Error_Subida: err.message });
+                    cambio = true;
+                } else console.error('[informes] No se pudo subir un archivo:', err);
+            }
+        }
+    } finally {
+        _subiendoMedia = false;
+        if (cambio && informeActual) cargarMediaDelInforme(renderMediaInforme);
+    }
+}
+
+function cargarMediaRemota() {
+    if (!navigator.onLine || typeof WEB_APP_URL === 'undefined' || WEB_APP_URL.includes('AQUÍ_VA')) return Promise.resolve();
+    return fetch(urlBackend('read_media_informes'))
+        .then(res => res.json())
+        .then(data => {
+            if (!Array.isArray(data)) { console.warn('[informes] El servidor devolvió algo que no es la lista de fotos.'); return; }
+            mediaRemota = data.filter(m => m && m.Id_Media && m.Url);
+            if (informeActual) cargarMediaDelInforme(renderMediaInforme);
+        })
+        .catch(err => console.error('[informes] Error cargando las fotos del servidor:', err));
+}
+
+// `id` es el número del archivo en este celular, o el Id_Media (texto) si
+// vino de otro equipo. Lo subido también se borra del servidor (a la papelera
+// de Drive); sin señal queda anotado y sale después.
 function eliminarMediaInforme(id) {
     if (!db) return;
     if (!confirm('¿Quitar este archivo del informe?')) return;
-    const tx = db.transaction(['informes_media'], 'readwrite');
-    tx.objectStore('informes_media').delete(id).onsuccess = function () {
+    const m = mediaActual.find(x => (typeof id === 'string' ? x.Id_Media === id : x.id === id));
+    const idMedia = m && m.Id_Media && (m.remoto || m.Estado_Subida === 'subido') ? m.Id_Media : '';
+    if (idMedia) {
+        guardarBorradosPendientes(leerBorradosPendientes().concat([idMedia]));
+        mediaRemota = mediaRemota.filter(x => x.Id_Media !== idMedia);
+    }
+    const terminar = function () {
         cargarMediaDelInforme(renderMediaInforme);
         mostrarEspacioDisponible();
+        sincronizarMediaPendiente();
     };
+    if (typeof id === 'string') { terminar(); return; }
+    const tx = db.transaction(['informes_media'], 'readwrite');
+    tx.objectStore('informes_media').delete(id).onsuccess = terminar;
 }
 
 // ---------------------------------------------------------------------------
@@ -2094,7 +2623,8 @@ function generarMensajeInforme(inf) {
     L.push(`👇🏻 CTTO ${inf.Codigo || ''}`);
     if (inf.Socio) L.push(`🤝 Socio: ${inf.Socio}`);
     if (inf.Establecimiento) L.push(`🏡 Establecimiento: ${inf.Establecimiento}`);
-    if (inf.Localidad || inf.Provincia) L.push(`📍 ${[inf.Localidad, inf.Provincia].filter(Boolean).join(', ')}`);
+    const lugar = inf.Ubicacion || [inf.Localidad, inf.Provincia].filter(Boolean).join(', ');
+    if (lugar) L.push(`📍 ${lugar}`);
     L.push(`📅 ${fechaCortaAR(inf.Fecha)}`);
     L.push('');
     L.push(`${t.emoji} ${t.titulo}${inf.Cultivo ? ' — ' + inf.Cultivo : ''}`);
@@ -2153,9 +2683,13 @@ function valorMedicion(k, l, inf) {
         else if (manual) L.push(`Rinde estimado: ${numAR(l.rinde_est)} kg/ha`);
         else if (calc) {
             const pob = poblacionParaRinde(l);
-            L.push(`Rinde estimado: ${numAR(l.rinde_calc)} kg/ha (por componentes${pob && pob.fecha ? `, con la población del ${fechaCortaAR(pob.fecha)}` : ''})`);
+            L.push(`Rinde estimado: ${numAR(l.rinde_calc)} kg/ha (por componentes${pob && pob.fecha ? `, ${textoPoblacionRinde(pob)}` : ''})`);
         }
         return L;
+    }
+    if (def.tipo === 'antecesor') {
+        if (!l.antecesor) return '';
+        return `${def.label}: ${l.antecesor}${l.antecesor_estado ? ' (' + l.antecesor_estado.toLowerCase() + ')' : ''}`;
     }
     if (def.tipo === 'madurez') {
         const m = calcularMadurez(l);
@@ -2228,6 +2762,13 @@ async function compartirInforme() {
     const archivos = mediaActual
         .filter(m => m.Blob)
         .map(m => new File([m.Blob], nombreArchivoMedia(m), { type: m.MimeType || m.Blob.type }));
+    // Las fotos subidas desde otro equipo se bajan para mandarlas juntas.
+    for (const m of mediaActual.filter(x => x.remoto && x.Tipo === 'foto')) {
+        try {
+            const blob = await (await fetch(m.url)).blob();
+            archivos.push(new File([blob], nombreArchivoMedia(m), { type: blob.type || 'image/jpeg' }));
+        } catch (err) { console.warn('[informes] No se pudo bajar una foto para compartir:', err); }
+    }
 
     try {
         if (archivos.length && navigator.canShare && navigator.canShare({ files: archivos })) {
@@ -2250,7 +2791,7 @@ async function compartirInforme() {
 function nombreArchivoMedia(m) {
     const ext = (m.MimeType || '').split('/')[1] || 'jpg';
     const base = (m.Etiqueta || m.Nombre || 'archivo').replace(/[^\w\-]+/g, '_').slice(0, 40);
-    return `${base}_${m.id}.${ext}`;
+    return `${base}_${m.id !== undefined ? m.id : String(m.Id_Media || '').slice(-6)}.${ext}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2280,6 +2821,7 @@ function guardarInformeLocal(cb) {
     req.onsuccess = function (e) {
         if (informeActual.id === undefined) informeActual.id = e.target.result;
         agendarSyncInformes();
+        if (typeof borradorCambio === 'function') borradorCambio('informe');
         if (cb) cb();
     };
     req.onerror = function (ev) {
@@ -2305,6 +2847,7 @@ function obtenerInformesLocales() {
 // De paso sube los contratos y campos pendientes.
 function sincronizarInformesPendientes() {
     sincronizarEstructura();
+    sincronizarMediaPendiente();
     if (!db || !navigator.onLine || typeof WEB_APP_URL === 'undefined' || WEB_APP_URL.includes('AQUÍ_VA')) return;
     if (!db.objectStoreNames.contains('informes_campo')) return;
 
@@ -2426,9 +2969,47 @@ function volverAListaInformes() {
     mostrarEspacioDisponible();
 }
 
+// ---------------------------------------------------------------------------
+// 12. VOLVER AL INFORME SI EL CELULAR CERRÓ LA APP
+// ---------------------------------------------------------------------------
+// Pablo (30/12/2026): sale a WhatsApp o a la cámara, vuelve, y la app arranca
+// en el menú; tenía que entrar de nuevo al contrato, al campo y al informe.
+// El informe ya está guardado en el celular en cada cambio: el borrador solo
+// recuerda CUÁL estaba abierto (borradores.js lo reabre al arrancar).
+function capturarBorradorInforme() {
+    const vista = document.getElementById('view-informe-activo');
+    if (!informeActual || !vista || vista.classList.contains('hidden')) return null;
+    return { datos: { Id_Informe: informeActual.Id_Informe, carpetaContrato, carpetaCampo } };
+}
+
+async function restaurarBorradorInforme(datos) {
+    if (!datos || !datos.Id_Informe) return false;
+    if (typeof esperarBaseLocal === 'function' && !(await esperarBaseLocal(5000))) return false;
+    const inf = (await obtenerInformesLocales()).find(x => x.Id_Informe === datos.Id_Informe);
+    if (!inf) return false;
+    carpetaContrato = datos.carpetaContrato || inf.Id_Contrato || null;
+    carpetaCampo = datos.carpetaCampo || inf.Id_Campo || null;
+    // Primero la carpeta del campo, así la flecha de atrás vuelve ahí.
+    cambiarVista('view-informes-campo');
+    renderInformesCampo();
+    informeActual = inf;
+    informeActual.Lotes = informeActual.Lotes || [];
+    informeActual.Textos = informeActual.Textos || {};
+    await new Promise(r => cargarMediaDelInforme(r));
+    renderInformeActivo();
+    cambiarVista('view-informe-activo');
+    const t = tipoInforme(inf.Tipo);
+    return `${t.label} de ${inf.Establecimiento || 'el campo'}, como lo dejaste`;
+}
+
+if (typeof registrarBorrador === 'function') {
+    registrarBorrador('informe', { capturar: capturarBorradorInforme, restaurar: restaurarBorradorInforme });
+}
+
 // Reintento cuando vuelve la señal, igual que el resto de la app.
 window.addEventListener('online', function () {
     sincronizarInformesPendientes();
+    cargarMediaRemota();
     cargarEstructuraDesdeGoogle();
     cargarInformesDesdeGoogle();
 });

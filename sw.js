@@ -28,6 +28,13 @@
 //  a VERSION. Eso tira la cache vieja y fuerza a bajar todo de nuevo.
 // ============================================================================
 
+// v45: Informes de Campo, reunión con Pablo (30/12): lotes con ubicación,
+// provincia y localidad propias y contorno desde KMZ/KML (kmz.js nuevo);
+// coordenadas a mano en el mapa; gira previa con antecesor y plagas; siempre
+// por lote; pérdida de plantas para el rinde; frases que suma el agrónomo;
+// escalas de soja y maíz; vuelve al informe abierto si el celular cerró la
+// app; fotos con la cámara, texto sobre la foto y subida a Drive
+// (09_informes_campo.gs). produccion-informes.js, listas.js, index.html, style.css.
 // v44: Informes de Campo: sin señal el micrófono de dictado queda bloqueado
 // con aviso (antes fallaba con un error genérico). Correcciones de la prueba
 // en vivo del 29/12: Campaña, Cultivo y Variedad son desplegables compartidos
@@ -105,7 +112,7 @@
 // v10: registro de consultas al agente (agente.js + style.css cambiaron).
 // Los dos se sirven CACHE PRIMERO: sin subir este numero, el navegador sigue
 // usando los archivos viejos y el registro no se activa nunca.
-const VERSION = 'v44';
+const VERSION = 'v45';
 const CACHE = 'braun-' + VERSION;
 
 // Cuanto esperamos a la red antes de servir la copia guardada.
@@ -138,6 +145,7 @@ const RECURSOS = [
     './visor-fotos.js',
     './produccion.js',
     './listas.js',
+    './kmz.js',
     './produccion-informes.js',
 
     // Leaflet: el mapa del modulo de Muestreo. La LIBRERIA se cachea (la app

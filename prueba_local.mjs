@@ -171,6 +171,17 @@ const BACKEND_SIMULADO = String.raw`
         var confB = accion === 'eliminar_contrato_produccion' ? ['contratosProd', 'Id_Contrato']
           : accion === 'eliminar_campo_produccion' ? ['camposProd', 'Id_Campo'] : ['informes', 'Id_Informe'];
         e[confB[0]] = (e[confB[0]] || []).filter(function (x) { return x[confB[1]] !== d[confB[1]]; });
+      } else if (accion === 'subir_media_informe') {
+        // Fotos de informes: como 09_informes_campo.gs, pero la "URL" es el
+        // mismo base64 (acá no hay Drive). Mismo Id + misma versión no duplica.
+        e.media = (e.media || []).filter(function (m) { return m.Id_Media !== d.Id_Media; });
+        e.media.push({ Id_Media: d.Id_Media, Id_Informe: d.Id_Informe, Tipo: d.Tipo, Nombre: d.Nombre, MimeType: d.MimeType,
+          Descripcion: d.Descripcion, Lote: d.Lote, Etiqueta: d.Etiqueta, Version: d.Version, Url: d.Base64,
+          Tamanio: Math.round(String(d.Base64 || '').length * 0.75) });
+        guardar(e);
+        return responder({ status: 'success', Url: d.Base64, File_Id: 'local-' + d.Id_Media });
+      } else if (accion === 'eliminar_media_informe') {
+        e.media = (e.media || []).filter(function (m) { return m.Id_Media !== d.Id_Media; });
       } else if (accion === 'agregar_opcion_lista') {
         // Listas compartidas: como 10_listas.gs, lo repetido no se duplica.
         e.listas = e.listas || [];
@@ -213,6 +224,7 @@ const BACKEND_SIMULADO = String.raw`
     if (u.indexOf('action=read_estructura_produccion') !== -1) return responder({ contratos: e.contratosProd || [], campos: e.camposProd || [] });
     if (u.indexOf('action=read_informes') !== -1) return responder(e.informes || []);
     if (u.indexOf('action=read_listas') !== -1) return responder({ opciones: e.listas || [] });
+    if (u.indexOf('action=read_media_informes') !== -1) return responder(e.media || []);
     if (/action=read(&|$)/.test(u)) return responder(e.cargas);
     return responder([]);
   };

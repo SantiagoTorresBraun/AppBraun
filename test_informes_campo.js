@@ -57,7 +57,26 @@ global.SpreadsheetApp = {
     insertSheet: n => (HOJAS[n] = new Hoja(n))
   })
 };
-global.Utilities = { formatDate: () => '2026-12-02 10:00' };
+global.Utilities = {
+  formatDate: () => '2026-12-02 10:00',
+  base64Decode: b => Array.from(Buffer.from(b, 'base64')),
+  newBlob: (bytes, mime, nombre) => ({ bytes, mime, nombre })
+};
+// Drive simulado para las fotos de los informes.
+const DRIVE = { creados: [], papelera: [] };
+global.DriveApp = {
+  Access: { ANYONE_WITH_LINK: 'link' }, Permission: { VIEW: 'view' },
+  getFileById: id => ({ setTrashed: () => DRIVE.papelera.push(id) })
+};
+global.obtenerCarpetaApp = () => ({
+  createFile: blob => {
+    const id = 'F' + (DRIVE.creados.length + 1);
+    DRIVE.creados.push({ id, nombre: blob.nombre, bytes: blob.bytes.length });
+    return { getId: () => id, setSharing: () => { } };
+  }
+});
+global.EXTENSIONES_POR_MIME = { 'image/jpeg': 'jpg' };
+global.ID_SUBCARPETA_IMAGES = 'X';
 global.Session = { getScriptTimeZone: () => 'UTC' };
 global.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => { } }) };
 global.Logger = { log: () => { } };
@@ -138,6 +157,18 @@ guardarCampoProduccion(Object.assign({}, CAMPO, { Id_Campo: 'CA-5', Establecimie
 const campo5 = r(leerEstructuraProduccion()).campos.find(c => c.Id_Campo === 'CA-5');
 ok(campo5.Provincia === 'Chaco' && campo5.Localidad === 'Pampa del Infierno', 'el campo guarda provincia y localidad');
 ok(campo5.Lotes[0].Lat === -26.507 && campo5.Lotes[0].Lon === -61.174, 'el lote guarda su ubicación');
+guardarCampoProduccion(Object.assign({}, CAMPO, { Id_Campo: 'CA-6', Establecimiento: 'Don José', Lotes: [
+  { Lote: 'A', Sup_ha: 50, Provincia: 'Chaco', Localidad: 'Pampa del Infierno', Sup_kmz: 49.8, Poligono: [[-26.5, -61.1], [-26.5, -61.2], [-26.6, -61.2]] },
+  { Lote: 'B', Provincia: 'Santa Fe', Localidad: 'Suardi' }] }));
+const campo6 = r(leerEstructuraProduccion()).campos.find(c => c.Id_Campo === 'CA-6');
+ok(campo6.Lotes[0].Provincia === 'Chaco' && campo6.Lotes[1].Localidad === 'Suardi', 'cada lote guarda su provincia y localidad');
+ok(campo6.Lotes[0].Sup_kmz === 49.8 && campo6.Lotes[0].Poligono.length === 3, 'el lote guarda la superficie y el contorno del KMZ');
+const enorme = Array.from({ length: 3000 }, (_, i) => [-26.5 - i / 1e5, -61.1 - i / 1e5]);
+guardarCampoProduccion(Object.assign({}, CAMPO, { Id_Campo: 'CA-7', Establecimiento: 'Grande', Lotes: [{ Lote: 'X', Poligono: enorme }] }));
+const campo7 = r(leerEstructuraProduccion()).campos.find(c => c.Id_Campo === 'CA-7');
+ok(campo7 && campo7.Lotes[0].Lote === 'X' && campo7.Lotes[0].Poligono.length === 0, 'si los contornos no entran en la celda, el campo se guarda igual (sin contorno)');
+r(eliminarCampoProduccion({ Id_Campo: 'CA-6' }));
+r(eliminarCampoProduccion({ Id_Campo: 'CA-7' }));
 r(eliminarCampoProduccion({ Id_Campo: 'CA-5' }));
 
 const conCampos = r(eliminarContratoProduccion({ Id_Contrato: 'CP-1' }));
@@ -157,7 +188,7 @@ const INFORME = {
   Textos: { plagas: { chips: ['Sin plagas'], texto: '' } }
 };
 ok(r(actualizarInformeCampo(Object.assign({}, INFORME))).status === 'success', 'guarda un informe');
-ok(HOJAS['Informes_Campo'].filas[0].slice(15).join('|') === 'Id_Campo|Establecimiento|Socio|Alcance|Lotes_JSON|Fecha_Registro|Provincia|Localidad',
+ok(HOJAS['Informes_Campo'].filas[0].slice(15).join('|') === 'Id_Campo|Establecimiento|Socio|Alcance|Lotes_JSON|Fecha_Registro|Provincia|Localidad|Ubicacion',
   'a la hoja vieja se le agregan las columnas nuevas al final');
 ok(filas('Informes_Campo')[0].Estado === 'Borrador' && filas('Informes_Campo')[0].Alcance === 'lotes', 'encabezado guardado por nombre');
 const lotesHoja = filas('Informes_Campo_Lotes');
@@ -193,6 +224,27 @@ r(eliminarCampoProduccion({ Id_Campo: 'CA-3' }));
 ok(r(eliminarContratoProduccion({ Id_Contrato: 'CP-1' })).status === 'success' && filas('Contratos_Produccion').length === 0,
   'sin campos, el contrato se borra');
 
+console.log('\n3 bis. Fotos de los informes (Drive)');
+const FOTO = { Id_Media: 'M-1', Id_Informe: 'IC-9', Tipo: 'foto', Nombre: 'a.jpg', MimeType: 'image/jpeg', Version: 'v1',
+  Descripcion: 'R3', Base64: 'data:image/jpeg;base64,' + Buffer.from('foto de prueba').toString('base64') };
+const sub1 = r(subirMediaInforme(Object.assign({}, FOTO)));
+ok(sub1.status === 'success' && sub1.Url === 'https://lh3.googleusercontent.com/d/F1', 'sube la foto y devuelve la URL de lh3');
+ok(DRIVE.creados[0].nombre === 'IC-9_M-1.jpg' && DRIVE.creados[0].bytes === 14, 'el archivo se llama informe_id y llega entero');
+ok(r(subirMediaInforme(Object.assign({}, FOTO))).Url === sub1.Url && DRIVE.creados.length === 1, 'el reintento (misma versión) no duplica');
+const sub2 = r(subirMediaInforme(Object.assign({}, FOTO, { Version: 'v2', Descripcion: 'Isoca medidora' })));
+ok(sub2.Url.endsWith('/F2') && DRIVE.papelera.includes('F1'), 'con otro texto se reemplaza y la vieja va a la papelera');
+ok(filas('Informes_Campo_Media').length === 1 && filas('Informes_Campo_Media')[0].Descripcion === 'Isoca medidora', 'una sola fila por foto, con el texto nuevo');
+ok(r(subirMediaInforme(Object.assign({}, FOTO, { Id_Media: '' }))).status === 'error', 'sin identificador se rechaza');
+ok(r(subirMediaInforme(Object.assign({}, FOTO, { Id_Media: 'M-2', Base64: '' }))).status === 'error', 'vacía se rechaza');
+r(subirMediaInforme(Object.assign({}, FOTO, { Id_Media: 'M-3', Tipo: 'video', MimeType: 'video/mp4' })));
+const leidas = r(leerMediaInformes());
+ok(leidas.length === 2 && leidas.find(m => m.Id_Media === 'M-3').Url.startsWith('https://drive.google.com/file/d/'), 'un video se abre en Drive (lh3 es solo para imágenes)');
+ok(leidas[0].usuario_registro === undefined, 'la lectura no devuelve quién la cargó');
+r(eliminarMediaInforme({ Id_Media: 'M-3' }));
+ok(filas('Informes_Campo_Media').length === 1 && DRIVE.papelera.includes('F3'), 'borrar una foto la manda a la papelera y saca la fila');
+r(eliminarInformeCampo({ Id_Informe: 'IC-9' }));
+ok(filas('Informes_Campo_Media').length === 0 && DRIVE.papelera.includes('F2'), 'borrar el informe manda sus fotos a la papelera');
+
 console.log('\n4. Seguridad');
 guardarContratoProduccion({ Id_Contrato: 'CP-X', Codigo: '=IMPORTDATA("x")' });
 ok(HOJAS['Contratos_Produccion'].filas[1][1].charAt(0) === "'", 'un texto que empieza con "=" no se guarda como fórmula');
@@ -224,6 +276,9 @@ vm.runInContext([
   extraerFuncion(infJs, 'calcularPoblacion'), extraerFuncion(infJs, 'conUnidad'), extraerFuncion(infJs, 'unirFrases'),
   extraerFuncion(infJs, 'textoBloque'), extraerFuncion(infJs, 'valorMedicion'), extraerFuncion(infJs, 'generarMensajeInforme'),
   extraerFuncion(infJs, 'calcularAguaUtil'), extraerFuncion(infJs, 'tienePunto'),
+  ...['ESTADIOS_SOJA', 'ESTADIOS_MAIZ'].map(n => infJs.slice(infJs.indexOf('const ' + n), infJs.indexOf('\n]);', infJs.indexOf('const ' + n)) + 4).replace('const ', 'var ')),
+  'var RE_LEGUMBRE = ' + /const RE_LEGUMBRE = (.*);/.exec(infJs)[1] + ';',
+  ...['textoPoblacionRinde', 'p100Sospechoso', 'textoUbicacionLote', 'resumenUbicacion', 'leerCoordenadasTexto'].map(n => extraerFuncion(infJs, n)),
   ...['calcularSurco', 'prom', 'recalcularLote', 'opcionesEstadio', 'textoEstadio', 'nivelReproductivo',
       'poblacionParaRinde', 'calcularRinde', 'calcularMadurez', 'poblacionAnterior'].map(n => extraerFuncion(infJs, n))
 ].join('\n'), ctx);
@@ -308,6 +363,30 @@ const msgManual = run(`generarMensajeInforme({ Tipo: 'secado', Fecha: '2026-12-2
   madurez: [{ v: 20, mv: 30, ms: 10 }, { v: 30, mv: 50, ms: 40 }] }] })`);
 ok(/Rinde estimado: 3\.500 kg\/ha \(por componentes daba 4\.050\)/.test(msgManual), 'si el agrónomo corrige el rinde, se dice cuánto daba');
 ok(/Madurez: 72% \(180 vainas/.test(msgManual), 'secado: % de madurez en el mensaje');
+
+console.log('\n8. Reunión con Pablo (30/12)');
+ok(run("TIPOS_INFORME.find(t => t.id === 'gira').camposLote[0]") === 'antecesor', 'la gira previa arranca con el cultivo antecesor');
+ok(run("TIPOS_INFORME.find(t => t.id === 'gira').bloques.includes('plagas') && !TIPOS_INFORME.find(t => t.id === 'gira').bloques.includes('enfermedades')"),
+  'la gira previa tiene plagas y no enfermedades');
+ok(run("BLOQUES_TEXTO.plagas.chips.includes('Bicho bolita')"), 'bicho bolita está entre las plagas');
+ok(run("textoEstadio('R5', 'Soja')") === 'R5 — Inicio de llenado de granos' && run("textoEstadio('VT', 'Maíz')").startsWith('VT — Panojamiento'),
+  'soja (Fehr y Caviness) y maíz (Ritchie y Hanway) con su escala');
+ok(!run("opcionesEstadio('Maíz')").some(e => e[0] === 'R7') && run("RE_LEGUMBRE.test('Soja') && !RE_LEGUMBRE.test('Maíz')"), 'el maíz llega a R6 y no es legumbre (sin vainas)');
+const perd = run(`(() => { const l = { vainas_conteos: [30], granos_conteos: [1.2], p100: 45, perdida_pct: 4,
+  pob_anterior: { plantas_ha: 250000, fecha: '2026-11-12' } }; recalcularLote(l); return l; })()`);
+ok(perd.rinde_calc === 3890, 'con 4 % de pérdida de plantas: 240.000 pl/ha → 3.890 kg/ha (sin pérdida daba 4.050)');
+ok(run("textoPoblacionRinde(poblacionParaRinde({ perdida_pct: 4, pob_anterior: { plantas_ha: 250000, fecha: '2026-11-12' } }))") ===
+  'población del 12/11/2026: 250.000 pl/ha, −4 % de pérdida → 240.000 pl/ha', 'el texto explica de dónde sale la población');
+ok(run("p100Sospechoso({ p100: 400 }) && !p100Sospechoso({ p100: 45 })"), 'avisa si el peso de 100 granos parece el de 1000');
+const msgAnt = run(`generarMensajeInforme({ Tipo: 'gira', Fecha: '2026-12-30', Ubicacion: 'Suardi, Santa Fe · Pampa del Infierno, Chaco',
+  Lotes: [{ Lote: 'F', antecesor: 'Soja', antecesor_estado: 'En pie' }] })`);
+ok(/Cultivo antecesor: Soja \(en pie\)/.test(msgAnt), 'el antecesor y su estado salen en el mensaje');
+ok(/📍 Suardi, Santa Fe · Pampa del Infierno, Chaco/.test(msgAnt), 'la ubicación del informe junta las localidades de sus lotes');
+const ub = run(`resumenUbicacion([{ Provincia: 'Santa Fe', Localidad: 'Suardi' }, { Provincia: 'Chaco', Localidad: 'Pampa del Infierno' }, { Provincia: 'Santa Fe', Localidad: 'Suardi' }, {}])`);
+ok(ub.texto === 'Suardi, Santa Fe · Pampa del Infierno, Chaco' && ub.Provincia === 'Santa Fe / Chaco', 'resumen de ubicación sin repetir');
+ok(JSON.stringify(run("leerCoordenadasTexto('-26.507, -61.174')")) === '{"lat":-26.507,"lon":-61.174}', 'coordenadas escritas con punto y coma');
+ok(JSON.stringify(run("leerCoordenadasTexto('-26,507 -61,174')")) === '{"lat":-26.507,"lon":-61.174}', 'coordenadas escritas con coma decimal y espacio');
+ok(run("leerCoordenadasTexto('hola') === null && leerCoordenadasTexto('-126, 20') === null"), 'coordenadas inválidas se rechazan');
 
 console.log('\n' + pasadas + ' pasaron, ' + fallas + ' fallaron\n');
 process.exit(fallas ? 1 : 0);
